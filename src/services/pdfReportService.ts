@@ -1,8 +1,19 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { SheetRowData, SlaughterhouseOrderRecord, Store, Supplier } from '../types/erp';
+import {
+  OfficialSupplierOrderOptions,
+  SheetRowData,
+  SlaughterhouseCutCategory,
+  SlaughterhouseOrderRecord,
+  Store,
+  Supplier,
+} from '../types/erp';
 import { formatCurrencyBRL, formatNumberBR, calculateSheetTotals, calculateSheetFooterRealMetrics } from './calculationService';
-import { SLAUGHTERHOUSE_CATEGORY_ORDER, summarizePdfSalesByCategory } from './slaughterhouseOrderService';
+import {
+  SLAUGHTERHOUSE_CATEGORY_META,
+  SLAUGHTERHOUSE_CATEGORY_ORDER,
+  summarizePdfSalesByCategory,
+} from './slaughterhouseOrderService';
 import { StorageService } from './storageService';
 import { ReportBrandingService } from './reportBrandingService';
 
@@ -1741,5 +1752,368 @@ export class PdfReportService {
     const { doc, fileName } = await this.getSlaughterhouseOrderPdfDoc(order);
     doc.save(fileName);
   }
+
+  /**
+   * ORDEM DE COMPRA / PEDIDO OFICIAL AO FORNECEDOR (A4 Retrato)
+   * Documento externo oficial destinado ao Frigorífico — exibe SOMENTE os campos de pedido (peças),
+   * sem dados internos de estoque, venda ou sugestão.
+   */
+  public static async getOfficialSupplierOrderPdfDoc(
+    order: SlaughterhouseOrderRecord,
+    options: OfficialSupplierOrderOptions = {}
+  ): Promise<{ doc: jsPDF; fileName: string }> {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+
+    const onlyStoresWithOrder = options.onlyStoresWithOrder !== false;
+    const freightType = options.freightType || 'CIF (Entrega pelo Fornecedor)';
+    const deliveryLocation = options.deliveryLocation || 'Câmaras Frias das Filiais conforme Romaneio';
+    const temperatureSpec = options.temperatureSpec || '0°C a 4°C — Resfriado c/ Carimbo SIF';
+    const notesText = (options.customNotes !== undefined ? options.customNotes : order.notes) || '';
+    const storesList = options.stores || StorageService.getStores();
+
+    const formatIsoBr = (iso?: string) => {
+      if (!iso) return '—';
+      const parts = iso.split('-');
+      return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : iso;
+    };
+
+    const margin = 10;
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const usableW = pageWidth - margin * 2;
+    const emissionDate = new Date();
+    const emissionStr = `${emissionDate.toLocaleDateString('pt-BR')} às ${emissionDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    const docCode = `OC-${order.orderNumber}`;
+
+    let currentY = await ReportBrandingService.drawPdfHeader(doc, {
+      title: `ORDEM DE COMPRA N° ${order.orderNumber}`,
+      subtitle: `PEDIDO OFICIAL AO FORNECEDOR • Emissão: ${formatIsoBr(order.date)} • Previsão Entrega: ${formatIsoBr(order.deliveryDate)}`,
+      departmentTag: 'DEPARTAMENTO DE COMPRAS • ORDEM OFICIAL DE FORNECIMENTO',
+      emissionDateStr: emissionStr,
+      rightMetaLines: [
+        `Status: ${order.status}`,
+        `Entrega: ${formatIsoBr(order.deliveryDate)}`,
+        `Total: ${formatCurrencyBRL(order.totalCostR$)}`,
+      ],
+      themeColor: 'forest',
+    });
+
+    // Bloco 2 Colunas: FORNECEDOR (esquerda) e COMPRADOR / CONDIÇÕES (direita)
+    const gap = 4;
+    const halfW = (usableW - gap) / 2;
+    const boxH = 31;
+    const sup = order.supplierDetails;
+
+    // Card Esquerdo: Fornecedor
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, currentY, halfW, boxH, 1.5, 1.5, 'FD');
+    doc.setFillColor(15, 23, 42);
+    doc.roundedRect(margin, currentY, halfW, 5.5, 1.5, 1.5, 'F');
+    doc.rect(margin, currentY + 3.5, halfW, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('FORNECEDOR / FRIGORÍFICO (CONTRATADO)', margin + 2.5, currentY + 3.8);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(7.4);
+    doc.text(sup?.name || order.supplier, margin + 2.5, currentY + 10, { maxWidth: halfW - 5 });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(
+      `Fantasia: ${sup?.tradeName || order.supplier}  •  SIF: ${sup?.sifNumber || 'Obrigatório'}`,
+      margin + 2.5,
+      currentY + 14.5,
+      { maxWidth: halfW - 5 }
+    );
+    doc.text(
+      `CNPJ: ${sup?.cnpj || 'Conforme cadastro'}  •  IE: ${sup?.stateRegistration || '—'}`,
+      margin + 2.5,
+      currentY + 18.8,
+      { maxWidth: halfW - 5 }
+    );
+    doc.text(
+      `Planta: ${sup ? `${sup.city}/${sup.state}` : 'Conforme cadastro'}`,
+      margin + 2.5,
+      currentY + 23.1,
+      { maxWidth: halfW - 5 }
+    );
+    doc.text(
+      `Contato: ${sup?.contactName || 'Comercial'}  •  Tel: ${sup?.phone || '—'}`,
+      margin + 2.5,
+      currentY + 27.4,
+      { maxWidth: halfW - 5 }
+    );
+
+    // Card Direito: Comprador e Condições
+    const rightX = margin + halfW + gap;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(rightX, currentY, halfW, boxH, 1.5, 1.5, 'FD');
+    doc.setFillColor(17, 56, 41);
+    doc.roundedRect(rightX, currentY, halfW, 5.5, 1.5, 1.5, 'F');
+    doc.rect(rightX, currentY + 3.5, halfW, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(181, 229, 80);
+    doc.text('COMPRADOR & CONDIÇÕES COMERCIAIS (CONTRATANTE)', rightX + 2.5, currentY + 3.8);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(7.4);
+    doc.text('GAPP — Gestão Integral de Compra (Rede 16 Filiais)', rightX + 2.5, currentY + 10, { maxWidth: halfW - 5 });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(
+      `Comprador: ${order.buyer || 'Patrick Pessoa'}  •  Emissão: ${formatIsoBr(order.date)}`,
+      rightX + 2.5,
+      currentY + 14.5,
+      { maxWidth: halfW - 5 }
+    );
+    doc.text(
+      `Pagamento: ${order.paymentTerms || '14 dias / Boleto'}${options.validityDate ? `  •  Validade: ${formatIsoBr(options.validityDate)}` : ''}`,
+      rightX + 2.5,
+      currentY + 18.8,
+      { maxWidth: halfW - 5 }
+    );
+    doc.text(`Frete: ${freightType}`, rightX + 2.5, currentY + 23.1, { maxWidth: halfW - 5 });
+    doc.text(
+      `Entrega: ${deliveryLocation}`,
+      rightX + 2.5,
+      currentY + 27.4,
+      { maxWidth: halfW - 5 }
+    );
+
+    currentY += boxH + 5;
+
+    // 1. QUADRO RESUMO COMERCIAL POR CORTE
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(17, 56, 41);
+    doc.text('1. ESPECIFICAÇÃO COMERCIAL DOS CORTES SOLICITADOS', margin, currentY);
+
+    const orderFieldByCat: Record<SlaughterhouseCutCategory, keyof SlaughterhouseOrderRecord['rows'][number]['order']> = {
+      dianteiro: 'pedidoDianteiro',
+      traseiro: 'pedidoTraseiro',
+      coxao: 'pedidoCoxao',
+      alcatrao: 'pedidoAlcatrao',
+      costela: 'pedidoCostela',
+    };
+
+    const cutItems = SLAUGHTERHOUSE_CATEGORY_ORDER.map((cat) => {
+      const st = order.standards[cat];
+      const meta = SLAUGHTERHOUSE_CATEGORY_META[cat];
+      const field = orderFieldByCat[cat];
+      const qtyPieces = (order.rows || []).reduce((acc, r) => acc + Math.round(Number(r.order?.[field] || 0)), 0);
+      const weightKg = qtyPieces * (st?.standardWeightKg || meta.defaultWeightKg);
+      const subtotalR$ = weightKg * (st?.costPerKg || 0);
+      return {
+        code: meta.mesaCode,
+        label: `${st?.label || meta.label} Bovino (${meta.desossaDescription})`,
+        qtyPieces,
+        stdKg: st?.standardWeightKg || meta.defaultWeightKg,
+        weightKg,
+        costPerKg: st?.costPerKg || 0,
+        subtotalR$,
+      };
+    });
+    const visibleCuts = cutItems.some((c) => c.qtyPieces > 0) ? cutItems.filter((c) => c.qtyPieces > 0) : cutItems;
+    const avgCostKg = order.totalWeightKg > 0 ? order.totalCostR$ / order.totalWeightKg : 0;
+
+    autoTable(doc, {
+      startY: currentY + 2,
+      margin: { left: margin, right: margin },
+      head: [['CÓD.', 'DESCRIÇÃO DO CORTE BOVINO', 'UNID.', 'QTD. PÇS', 'PESO PADRÃO', 'PESO TOTAL', 'R$/KG', 'SUBTOTAL (R$)']],
+      body: visibleCuts.map((c) => [
+        c.code,
+        c.label,
+        'PEÇA',
+        formatNumberBR(c.qtyPieces, 0),
+        `${formatNumberBR(c.stdKg, 1)} kg`,
+        `${formatNumberBR(c.weightKg, 1)} kg`,
+        formatCurrencyBRL(c.costPerKg),
+        formatCurrencyBRL(c.subtotalR$),
+      ]),
+      foot: [[
+        { content: `TOTAL GERAL (${order.totalBois} carcaças · ${formatCurrencyBRL(avgCostKg * 15)}/@)`, colSpan: 3, styles: { halign: 'left' as const } },
+        formatNumberBR(order.totalPieces, 0),
+        '—',
+        `${formatNumberBR(order.totalWeightKg, 1)} kg`,
+        formatCurrencyBRL(avgCostKg),
+        { content: formatCurrencyBRL(order.totalCostR$), styles: { fillColor: [209, 250, 229] as [number, number, number], textColor: [6, 95, 70] as [number, number, number] } },
+      ]],
+      theme: 'grid',
+      styles: { fontSize: 6.9, cellPadding: 1.6, halign: 'center', valign: 'middle', lineColor: [203, 213, 225], lineWidth: 0.12 },
+      headStyles: { fillColor: [17, 56, 41], textColor: [255, 255, 255], fontStyle: 'bold' },
+      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
+      columnStyles: {
+        0: { cellWidth: 20, fontStyle: 'bold' },
+        1: { halign: 'left' },
+        2: { cellWidth: 13 },
+        3: { cellWidth: 16, fontStyle: 'bold', textColor: [6, 95, 70] },
+        4: { cellWidth: 20, halign: 'right' },
+        5: { cellWidth: 22, halign: 'right' },
+        6: { cellWidth: 20, halign: 'right' },
+        7: { cellWidth: 26, halign: 'right', fontStyle: 'bold', textColor: [6, 95, 70] },
+      },
+    });
+
+    currentY = ((doc as any).lastAutoTable?.finalY || currentY + 30) + 6;
+
+    // 2. ROMANEIO OFICIAL POR FILIAL (SOMENTE CAMPOS DE PEDIDO EM PEÇAS)
+    const filteredRows = onlyStoresWithOrder
+      ? (order.rows || []).filter((r) => (r.order?.totalPieces || 0) > 0)
+      : (order.rows || []);
+    const finalRows = filteredRows.length > 0 ? filteredRows : (order.rows || []);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(17, 56, 41);
+    doc.text(
+      `2. ROMANEIO DE ENTREGA POR FILIAL — CAMPOS DE PEDIDO (PEÇAS) • ${finalRows.length} FILIAL(IS)`,
+      margin,
+      currentY
+    );
+
+    const sumRow = (fn: (r: SlaughterhouseOrderRecord['rows'][number]) => number) =>
+      finalRows.reduce((acc, r) => acc + fn(r), 0);
+
+    autoTable(doc, {
+      startY: currentY + 2,
+      margin: { left: margin, right: margin, bottom: 14 },
+      head: [
+        [
+          { content: '#', rowSpan: 2, styles: { valign: 'middle' as const } },
+          { content: 'FILIAL / DESTINO', rowSpan: 2, styles: { halign: 'left' as const, valign: 'middle' as const } },
+          { content: 'CAMPOS DE PEDIDO (PEÇAS)', colSpan: 5, styles: { fillColor: [6, 95, 70] as [number, number, number], textColor: [255, 255, 255] as [number, number, number] } },
+          { content: 'RESUMO FILIAL', colSpan: 3, styles: { fillColor: [15, 23, 42] as [number, number, number], textColor: [255, 255, 255] as [number, number, number] } },
+        ],
+        ['Diant', 'Tras', 'Coxão', 'Alcat', 'Cost', 'Total Pç', 'Peso (kg)', 'Valor (R$)'],
+      ],
+      body: finalRows.map((r, idx) => {
+        const stInfo = storesList.find((s) => s.id === r.storeId);
+        const label = stInfo?.code ? `${stInfo.code} - ${r.storeName}` : r.storeName;
+        return [
+          idx + 1,
+          label,
+          Math.round(r.order?.pedidoDianteiro || 0) || '—',
+          Math.round(r.order?.pedidoTraseiro || 0) || '—',
+          Math.round(r.order?.pedidoCoxao || 0) || '—',
+          Math.round(r.order?.pedidoAlcatrao || 0) || '—',
+          Math.round(r.order?.pedidoCostela || 0) || '—',
+          Math.round(r.order?.totalPieces || 0),
+          formatNumberBR(r.order?.totalWeightKg || 0, 1),
+          formatCurrencyBRL(r.order?.totalCostR$ || 0),
+        ];
+      }),
+      foot: [[
+        '',
+        { content: 'TOTAIS DO PEDIDO', styles: { halign: 'left' as const } },
+        sumRow((r) => Math.round(r.order?.pedidoDianteiro || 0)),
+        sumRow((r) => Math.round(r.order?.pedidoTraseiro || 0)),
+        sumRow((r) => Math.round(r.order?.pedidoCoxao || 0)),
+        sumRow((r) => Math.round(r.order?.pedidoAlcatrao || 0)),
+        sumRow((r) => Math.round(r.order?.pedidoCostela || 0)),
+        sumRow((r) => Math.round(r.order?.totalPieces || 0)),
+        `${formatNumberBR(sumRow((r) => r.order?.totalWeightKg || 0), 1)} kg`,
+        { content: formatCurrencyBRL(sumRow((r) => r.order?.totalCostR$ || 0)), styles: { fillColor: [209, 250, 229] as [number, number, number], textColor: [6, 95, 70] as [number, number, number] } },
+      ]],
+      theme: 'grid',
+      styles: { fontSize: 6.9, cellPadding: 1.5, halign: 'center', valign: 'middle', lineColor: [203, 213, 225], lineWidth: 0.12 },
+      headStyles: { fillColor: [17, 56, 41], textColor: [255, 255, 255], fontStyle: 'bold' },
+      footStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: 'bold' },
+      columnStyles: {
+        0: { cellWidth: 8 },
+        1: { halign: 'left', fontStyle: 'bold', cellWidth: 44 },
+        2: { cellWidth: 14, fillColor: [236, 253, 245], fontStyle: 'bold', textColor: [6, 95, 70] },
+        3: { cellWidth: 14, fillColor: [236, 253, 245], fontStyle: 'bold', textColor: [6, 95, 70] },
+        4: { cellWidth: 14, fillColor: [236, 253, 245], fontStyle: 'bold', textColor: [6, 95, 70] },
+        5: { cellWidth: 14, fillColor: [236, 253, 245], fontStyle: 'bold', textColor: [6, 95, 70] },
+        6: { cellWidth: 14, fillColor: [236, 253, 245], fontStyle: 'bold', textColor: [6, 95, 70] },
+        7: { cellWidth: 16, fontStyle: 'bold' },
+        8: { cellWidth: 22, halign: 'right' },
+        9: { cellWidth: 30, halign: 'right', fontStyle: 'bold', textColor: [6, 95, 70] },
+      },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+    });
+
+    // Condições Gerais & Assinaturas
+    let afterY = ((doc as any).lastAutoTable?.finalY || 180) + 5;
+    const pageH = doc.internal.pageSize.getHeight();
+    if (afterY > pageH - 48) {
+      doc.addPage();
+      afterY = 16;
+    }
+
+    // Box de Cláusulas & Observações
+    const clauseLines = [
+      `• Temperatura & Inspeção: Entrega refrigerada obrigatória (${temperatureSpec}), acompanhada de NF-e com referência à Ordem N° ${order.orderNumber} e selo SIF.`,
+      '• Conferência & Pesagem: O faturamento definitivo considera o peso líquido aferido nas balanças de recepção das câmaras frias.',
+      '• Separação por Loja: As peças devem ser entregues identificadas conforme o romaneio por filial acima.',
+      ...(notesText ? [`• Observações Comerciais: ${notesText}`] : []),
+    ];
+    const clauseBoxH = 8 + clauseLines.length * 4.4;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, afterY, usableW, clauseBoxH, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(17, 56, 41);
+    doc.text('CONDIÇÕES GERAIS DE FORNECIMENTO & OBSERVAÇÕES', margin + 3, afterY + 4.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(51, 65, 85);
+    clauseLines.forEach((line, i) => {
+      doc.text(line, margin + 3, afterY + 9.2 + i * 4.3, { maxWidth: usableW - 6 });
+    });
+
+    const sigY = afterY + clauseBoxH + 14;
+    if (sigY < pageH - 16) {
+      const sigW = 54;
+      const centers = [pageWidth * 0.2, pageWidth * 0.5, pageWidth * 0.8];
+      const labels = [
+        ['Diretoria de Compras', order.buyer || 'Patrick Pessoa'],
+        ['Aceite Comercial Frigorífico', order.supplier],
+        ['Recepção & Câmara Fria', 'Conferência de Descarga'],
+      ];
+      centers.forEach((cx, idx) => {
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(0.25);
+        doc.line(cx - sigW / 2, sigY, cx + sigW / 2, sigY);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.6);
+        doc.setTextColor(15, 23, 42);
+        doc.text(labels[idx][0], cx, sigY + 3.6, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6);
+        doc.setTextColor(100, 116, 139);
+        doc.text(labels[idx][1], cx, sigY + 6.8, { align: 'center' });
+      });
+    }
+
+    await ReportBrandingService.drawPdfFooterAllPages(doc, {
+      documentCode: docCode,
+      extraRightText: `Ordem de Compra Oficial • ${order.supplier}`,
+    });
+
+    const safeNum = (order.orderNumber || 'PEDIDO').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `Pedido_Oficial_Fornecedor_${safeNum}_${order.date}.pdf`;
+    return { doc, fileName };
+  }
+
+  public static async generateAndDownloadOfficialSupplierOrderPdf(
+    order: SlaughterhouseOrderRecord,
+    options: OfficialSupplierOrderOptions = {}
+  ): Promise<void> {
+    const { doc, fileName } = await this.getOfficialSupplierOrderPdfDoc(order, options);
+    doc.save(fileName);
+  }
 }
+
 

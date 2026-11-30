@@ -1,6 +1,14 @@
-import { SheetRowData, SlaughterhouseOrderRecord, Store, Supplier, PurchaseBatch } from '../types/erp';
+import {
+  OfficialSupplierOrderOptions,
+  PurchaseBatch,
+  SheetRowData,
+  SlaughterhouseCutCategory,
+  SlaughterhouseOrderRecord,
+  Store,
+  Supplier,
+} from '../types/erp';
 import { formatCurrencyBRL, formatNumberBR, calculateSheetTotals, calculateSheetFooterRealMetrics } from './calculationService';
-import { SLAUGHTERHOUSE_CATEGORY_ORDER } from './slaughterhouseOrderService';
+import { SLAUGHTERHOUSE_CATEGORY_META, SLAUGHTERHOUSE_CATEGORY_ORDER } from './slaughterhouseOrderService';
 import { StorageService } from './storageService';
 import { ReportBrandingService } from './reportBrandingService';
 
@@ -1347,4 +1355,261 @@ export class PrintEngineService {
 </body>
 </html>`;
   }
+
+  /**
+   * Layout oficial A4 Retrato para Impressão Direta da ORDEM DE COMPRA / PEDIDO OFICIAL AO FORNECEDOR.
+   * Exibe SOMENTE os campos de pedido (peças), sem estoque, sem venda e sem sugestão.
+   */
+  public static generateOfficialSupplierOrderHtml(
+    order: SlaughterhouseOrderRecord,
+    options: OfficialSupplierOrderOptions = {}
+  ): string {
+    const onlyStoresWithOrder = options.onlyStoresWithOrder !== false;
+    const freightType = options.freightType || 'CIF (Entrega pelo Fornecedor)';
+    const deliveryLocation = options.deliveryLocation || 'Câmaras Frias das Filiais conforme Romaneio';
+    const temperatureSpec = options.temperatureSpec || '0°C a 4°C — Resfriado c/ Carimbo SIF';
+    const notesText = (options.customNotes !== undefined ? options.customNotes : order.notes) || '';
+    const storesList = options.stores || StorageService.getStores();
+
+    const formatIsoBr = (iso?: string) => {
+      if (!iso) return '—';
+      const parts = iso.split('-');
+      return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : iso;
+    };
+
+    const orderFieldByCat: Record<SlaughterhouseCutCategory, keyof SlaughterhouseOrderRecord['rows'][number]['order']> = {
+      dianteiro: 'pedidoDianteiro',
+      traseiro: 'pedidoTraseiro',
+      coxao: 'pedidoCoxao',
+      alcatrao: 'pedidoAlcatrao',
+      costela: 'pedidoCostela',
+    };
+
+    const cutItems = SLAUGHTERHOUSE_CATEGORY_ORDER.map((cat) => {
+      const st = order.standards[cat];
+      const meta = SLAUGHTERHOUSE_CATEGORY_META[cat];
+      const field = orderFieldByCat[cat];
+      const qtyPieces = (order.rows || []).reduce((acc, r) => acc + Math.round(Number(r.order?.[field] || 0)), 0);
+      const weightKg = qtyPieces * (st?.standardWeightKg || meta.defaultWeightKg);
+      const subtotalR$ = weightKg * (st?.costPerKg || 0);
+      return {
+        code: meta.mesaCode,
+        label: `${st?.label || meta.label} Bovino (${meta.desossaDescription})`,
+        qtyPieces,
+        stdKg: st?.standardWeightKg || meta.defaultWeightKg,
+        weightKg,
+        costPerKg: st?.costPerKg || 0,
+        subtotalR$,
+      };
+    });
+    const visibleCuts = cutItems.some((c) => c.qtyPieces > 0) ? cutItems.filter((c) => c.qtyPieces > 0) : cutItems;
+
+    const filteredRows = onlyStoresWithOrder
+      ? (order.rows || []).filter((r) => (r.order?.totalPieces || 0) > 0)
+      : (order.rows || []);
+    const finalRows = filteredRows.length > 0 ? filteredRows : (order.rows || []);
+
+    const sumRow = (fn: (r: SlaughterhouseOrderRecord['rows'][number]) => number) =>
+      finalRows.reduce((acc, r) => acc + fn(r), 0);
+
+    const avgCostKg = order.totalWeightKg > 0 ? order.totalCostR$ / order.totalWeightKg : 0;
+    const sup = order.supplierDetails;
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Ordem de Compra Oficial #${escapeHtml(order.orderNumber)} - GAPP</title>
+  <style>
+    @page { size: A4 portrait; margin: 8mm 9mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 7.5pt; color: #0f172a; background: #fff; }
+    .parties-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .party-box { border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #f8fafc; }
+    .party-head { padding: 4px 8px; font-size: 6.5pt; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: #fff; background: #0f172a; }
+    .party-head.buyer { background: #113829; color: #b5e550; }
+    .party-body { padding: 6px 8px; font-size: 6.9pt; line-height: 1.5; color: #334155; }
+    .party-name { font-size: 8.2pt; font-weight: 800; color: #0f172a; margin-bottom: 2px; }
+    .section-title { font-size: 7.5pt; font-weight: 900; color: #113829; text-transform: uppercase; letter-spacing: 0.3px; margin: 8px 0 4px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 6.9pt; margin-bottom: 8px; }
+    th, td { border: 1px solid #cbd5e1; padding: 3.5px 4px; text-align: center; }
+    th { font-weight: 800; text-transform: uppercase; font-size: 6.2pt; background: #113829; color: #fff; }
+    th.sub-ped { background: #d1fae5; color: #065f46; }
+    th.sub-dark { background: #e2e8f0; color: #0f172a; }
+    td.left { text-align: left; }
+    td.right { text-align: right; }
+    td.store { text-align: left; font-weight: 700; background: #f8fafc; }
+    td.ped { background: #ecfdf5; color: #065f46; font-weight: 800; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    td.ped-zero { color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    tfoot td { background: #e2e8f0; font-weight: 900; border-top: 2px solid #334155; }
+    tfoot td.total-val { background: #d1fae5; color: #065f46; }
+    .clauses-box { border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; padding: 7px 9px; margin-top: 8px; font-size: 6.7pt; color: #334155; line-height: 1.5; }
+    .clauses-title { font-weight: 800; color: #113829; text-transform: uppercase; font-size: 6.8pt; margin-bottom: 3px; }
+    .signatures { display: flex; justify-content: space-between; gap: 16px; margin-top: 22px; text-align: center; font-size: 6.8pt; }
+    .sig { flex: 1; border-top: 1px solid #64748b; padding-top: 4px; color: #334155; }
+  </style>
+</head>
+<body>
+  ${ReportBrandingService.getHtmlHeader({
+    title: `ORDEM DE COMPRA N° ${escapeHtml(order.orderNumber)}`,
+    subtitle: `PEDIDO OFICIAL AO FORNECEDOR • Emissão: ${escapeHtml(formatIsoBr(order.date))} • Entrega Prevista: ${escapeHtml(formatIsoBr(order.deliveryDate))}`,
+    departmentTag: 'DEPARTAMENTO DE COMPRAS • ORDEM OFICIAL DE FORNECIMENTO',
+    rightMetaHtml: `
+      <div><strong>Status:</strong> ${escapeHtml(order.status)}</div>
+      <div><strong>Entrega:</strong> ${escapeHtml(formatIsoBr(order.deliveryDate))}</div>
+      <div><strong>Total:</strong> ${escapeHtml(formatCurrencyBRL(order.totalCostR$))}</div>
+    `,
+    themeColor: 'forest',
+  })}
+
+  <div class="parties-grid">
+    <div class="party-box">
+      <div class="party-head">Fornecedor / Frigorífico (Contratado)</div>
+      <div class="party-body">
+        <div class="party-name">${escapeHtml(sup?.name || order.supplier)}</div>
+        <div><strong>Fantasia:</strong> ${escapeHtml(sup?.tradeName || order.supplier)} &nbsp;•&nbsp; <strong>SIF:</strong> ${escapeHtml(sup?.sifNumber || 'Obrigatório')}</div>
+        <div><strong>CNPJ:</strong> ${escapeHtml(sup?.cnpj || 'Conforme cadastro')} &nbsp;•&nbsp; <strong>IE:</strong> ${escapeHtml(sup?.stateRegistration || '—')}</div>
+        <div><strong>Planta:</strong> ${escapeHtml(sup ? `${sup.city} / ${sup.state}` : 'Conforme cadastro')}</div>
+        <div><strong>Contato:</strong> ${escapeHtml(sup?.contactName || 'Comercial')} &nbsp;•&nbsp; <strong>Tel:</strong> ${escapeHtml(sup?.phone || '—')}</div>
+        ${sup?.email ? `<div><strong>E-mail:</strong> ${escapeHtml(sup.email)}</div>` : ''}
+      </div>
+    </div>
+    <div class="party-box">
+      <div class="party-head buyer">Comprador & Condições Comerciais (Contratante)</div>
+      <div class="party-body">
+        <div class="party-name">GAPP — Gestão Integral de Compra (Rede 16 Filiais)</div>
+        <div><strong>Comprador:</strong> ${escapeHtml(order.buyer || 'Patrick Pessoa')} &nbsp;•&nbsp; <strong>Emissão:</strong> ${escapeHtml(formatIsoBr(order.date))}</div>
+        <div><strong>Pagamento:</strong> ${escapeHtml(order.paymentTerms || '14 dias / Boleto')}${options.validityDate ? ` &nbsp;•&nbsp; <strong>Validade:</strong> ${escapeHtml(formatIsoBr(options.validityDate))}` : ''}</div>
+        <div><strong>Frete:</strong> ${escapeHtml(freightType)}</div>
+        <div><strong>Descarga:</strong> ${escapeHtml(deliveryLocation)}</div>
+        <div><strong>Temperatura:</strong> ${escapeHtml(temperatureSpec)}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">1. Especificação Comercial dos Cortes Solicitados</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:12%;">Cód.</th>
+        <th class="left">Descrição Oficial do Corte Bovino</th>
+        <th style="width:7%;">Unid.</th>
+        <th style="width:9%;">Qtd. Pçs</th>
+        <th style="width:12%;">Peso Padrão</th>
+        <th style="width:13%;">Peso Total</th>
+        <th style="width:12%;">Preço (R$/kg)</th>
+        <th style="width:15%;">Subtotal (R$)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${visibleCuts.map((c) => `
+        <tr>
+          <td class="mono"><strong>${escapeHtml(c.code)}</strong></td>
+          <td class="left">${escapeHtml(c.label)}</td>
+          <td>PEÇA</td>
+          <td class="ped">${escapeHtml(formatNumberBR(c.qtyPieces, 0))}</td>
+          <td class="mono right">${escapeHtml(formatNumberBR(c.stdKg, 1))} kg</td>
+          <td class="mono right">${escapeHtml(formatNumberBR(c.weightKg, 1))} kg</td>
+          <td class="mono right">${escapeHtml(formatCurrencyBRL(c.costPerKg))}</td>
+          <td class="mono right" style="font-weight:800;color:#065f46;">${escapeHtml(formatCurrencyBRL(c.subtotalR$))}</td>
+        </tr>
+      `).join('')}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="3" class="left">TOTAL GERAL DO PEDIDO (Equiv. ~${escapeHtml(order.totalBois)} carcaças · ${escapeHtml(formatCurrencyBRL(avgCostKg * 15))}/@)</td>
+        <td class="mono" style="color:#065f46;">${escapeHtml(formatNumberBR(order.totalPieces, 0))}</td>
+        <td>—</td>
+        <td class="mono right">${escapeHtml(formatNumberBR(order.totalWeightKg, 1))} kg</td>
+        <td class="mono right">${escapeHtml(formatCurrencyBRL(avgCostKg))}</td>
+        <td class="mono right total-val">${escapeHtml(formatCurrencyBRL(order.totalCostR$))}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="section-title">2. Romaneio Oficial de Entrega por Filial — Campos de Pedido (Peças) • ${finalRows.length} Filial(is)</div>
+  <table>
+    <thead>
+      <tr>
+        <th rowspan="2" style="width:5%;">#</th>
+        <th rowspan="2" class="left" style="width:27%;">Filial / Destino</th>
+        <th colspan="5" style="background:#065f46;color:#ffffff;">Campos de Pedido (Peças)</th>
+        <th colspan="3" style="background:#0f172a;color:#ffffff;">Resumo Filial</th>
+      </tr>
+      <tr>
+        <th class="sub-ped">Diant</th>
+        <th class="sub-ped">Tras</th>
+        <th class="sub-ped">Coxão</th>
+        <th class="sub-ped">Alcat</th>
+        <th class="sub-ped">Cost</th>
+        <th class="sub-dark">Total Pç</th>
+        <th class="sub-dark">Peso (kg)</th>
+        <th class="sub-dark">Valor (R$)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${finalRows.map((r, idx) => {
+        const stInfo = storesList.find((s) => s.id === r.storeId);
+        const label = stInfo?.code ? `${stInfo.code} - ${r.storeName}` : r.storeName;
+        const d = Math.round(r.order?.pedidoDianteiro || 0);
+        const t = Math.round(r.order?.pedidoTraseiro || 0);
+        const cx = Math.round(r.order?.pedidoCoxao || 0);
+        const al = Math.round(r.order?.pedidoAlcatrao || 0);
+        const co = Math.round(r.order?.pedidoCostela || 0);
+        return `
+          <tr>
+            <td class="mono">${idx + 1}</td>
+            <td class="store">${escapeHtml(label)}</td>
+            <td class="${d > 0 ? 'ped' : 'ped-zero'}">${d > 0 ? d : '—'}</td>
+            <td class="${t > 0 ? 'ped' : 'ped-zero'}">${t > 0 ? t : '—'}</td>
+            <td class="${cx > 0 ? 'ped' : 'ped-zero'}">${cx > 0 ? cx : '—'}</td>
+            <td class="${al > 0 ? 'ped' : 'ped-zero'}">${al > 0 ? al : '—'}</td>
+            <td class="${co > 0 ? 'ped' : 'ped-zero'}">${co > 0 ? co : '—'}</td>
+            <td class="mono"><strong>${Math.round(r.order?.totalPieces || 0)}</strong></td>
+            <td class="mono right">${escapeHtml(formatNumberBR(r.order?.totalWeightKg || 0, 1))}</td>
+            <td class="mono right" style="font-weight:800;color:#065f46;">${escapeHtml(formatCurrencyBRL(r.order?.totalCostR$ || 0))}</td>
+          </tr>
+        `;
+      }).join('')}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td></td>
+        <td class="left">TOTAIS DO PEDIDO</td>
+        <td class="mono" style="color:#065f46;">${sumRow((r) => Math.round(r.order?.pedidoDianteiro || 0))}</td>
+        <td class="mono" style="color:#065f46;">${sumRow((r) => Math.round(r.order?.pedidoTraseiro || 0))}</td>
+        <td class="mono" style="color:#065f46;">${sumRow((r) => Math.round(r.order?.pedidoCoxao || 0))}</td>
+        <td class="mono" style="color:#065f46;">${sumRow((r) => Math.round(r.order?.pedidoAlcatrao || 0))}</td>
+        <td class="mono" style="color:#065f46;">${sumRow((r) => Math.round(r.order?.pedidoCostela || 0))}</td>
+        <td class="mono">${sumRow((r) => Math.round(r.order?.totalPieces || 0))}</td>
+        <td class="mono right">${escapeHtml(formatNumberBR(sumRow((r) => r.order?.totalWeightKg || 0), 1))} kg</td>
+        <td class="mono right total-val">${escapeHtml(formatCurrencyBRL(sumRow((r) => r.order?.totalCostR$ || 0)))}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="clauses-box">
+    <div class="clauses-title">3. Condições Gerais de Fornecimento, Recebimento e Observações</div>
+    <div>• <strong>Documentação Fiscal & Sanitária:</strong> Obrigatória emissão de NF-e referenciando a Ordem N° <strong>${escapeHtml(order.orderNumber)}</strong>, acompanhada de carimbo/laudo SIF vigente.</div>
+    <div>• <strong>Transporte Refrigerado:</strong> Veículo frigorificado higienizado mantendo temperatura controlada (${escapeHtml(temperatureSpec)}).</div>
+    <div>• <strong>Conferência de Pesagem:</strong> Faturamento definitivo baseado no peso líquido aferido nas balanças de recepção das câmaras frias.</div>
+    <div>• <strong>Separação por Filial:</strong> Peças devidamente identificadas conforme o romaneio oficial acima.</div>
+    ${notesText ? `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #cbd5e1;"><strong>Observações do Comprador:</strong> ${escapeHtml(notesText)}</div>` : ''}
+  </div>
+
+  <div class="signatures">
+    <div class="sig"><strong>Diretoria de Compras</strong><br>${escapeHtml(order.buyer || 'Patrick Pessoa')}</div>
+    <div class="sig"><strong>Aceite Comercial Frigorífico</strong><br>${escapeHtml(order.supplier)}</div>
+    <div class="sig"><strong>Recepção & Câmara Fria</strong><br>Conferência de Descarga</div>
+  </div>
+
+  ${ReportBrandingService.getHtmlFooter({
+    documentCode: `OC-${escapeHtml(order.orderNumber)}`,
+    extraRightText: `Ordem de Compra Oficial • ${escapeHtml(order.supplier)}`,
+  })}
+</body>
+</html>`;
+  }
 }
+

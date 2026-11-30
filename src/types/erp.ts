@@ -656,4 +656,15 @@ export interface SlaughterhouseOrderRecord {
   createdAt: number;
 }
 
+export interface OfficialSupplierOrderOptions {
+  onlyStoresWithOrder?: boolean;
+  freightType?: 'CIF (Entrega pelo Fornecedor)' | 'FOB (Retirada pelo Comprador)';
+  deliveryLocation?: string;
+  temperatureSpec?: string;
+  validityDate?: string;
+  customNotes?: string;
+  stores?: Store[];
+}
+
+
 

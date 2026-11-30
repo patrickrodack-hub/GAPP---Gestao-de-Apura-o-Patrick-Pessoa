@@ -25,6 +25,8 @@ import {
   PlusCircle,
   Search,
   Copy,
+  FileSpreadsheet,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   PdfSalesImportResult,
@@ -44,6 +46,8 @@ import { StorageService } from '../../services/storageService';
 import { formatCurrencyBRL, formatNumberBR } from '../../services/calculationService';
 import { PdfReportService } from '../../services/pdfReportService';
 import { PrintEngineService } from '../../services/printEngineService';
+import { ExcelExportService } from '../../services/excelExportService';
+import { SupplierPurchaseOrderModal } from '../modals/SupplierPurchaseOrderModal';
 import {
   SLAUGHTERHOUSE_CATEGORY_META,
   SLAUGHTERHOUSE_CATEGORY_ORDER,
@@ -164,6 +168,9 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
   // Menu Central de Pedidos Gerados (Visualizar, Abrir, Editar, Imprimir, PDF e Histórico)
   const [isOrdersMenuModalOpen, setIsOrdersMenuModalOpen] = useState(false);
   const [viewingOrder, setViewingOrder] = useState<SlaughterhouseOrderRecord | null>(null);
+  const [officialOrderModalRecord, setOfficialOrderModalRecord] =
+    useState<SlaughterhouseOrderRecord | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatusFilter, setHistoryStatusFilter] = useState<
@@ -603,6 +610,53 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
     } catch (err: any) {
       showToast(`Erro ao gerar PDF: ${err?.message || 'falha inesperada'}`);
     }
+  };
+
+  const handleDownloadOrderExcel = async (orderToExport?: SlaughterhouseOrderRecord) => {
+    const order = orderToExport || buildOrderSnapshot(orderStatus);
+    setIsExportingExcel(true);
+    try {
+      await ExcelExportService.exportSlaughterhouseOrderReportToXLSX(order, {
+        stores,
+        onlyStoresWithOrder: true,
+      });
+      showToast(`Relatório Excel (.XLSX) ${order.orderNumber} exportado com sucesso.`);
+    } catch (err: any) {
+      showToast(`Erro ao exportar Excel: ${err?.message || 'falha inesperada'}`);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleOpenOfficialSupplierOrder = (orderToOpen?: SlaughterhouseOrderRecord) => {
+    if (!orderToOpen && totals.totalPieces <= 0) {
+      showToast('Preencha ao menos 1 peça nos "Campos de Pedido (Peças)" para gerar o pedido oficial ao fornecedor.');
+      return;
+    }
+    const order = orderToOpen || buildOrderSnapshot(orderStatus);
+    setOfficialOrderModalRecord(order);
+  };
+
+  const handleConfirmOfficialSupplierOrder = (
+    updatedOrder: SlaughterhouseOrderRecord,
+    nextStatus: 'RASCUNHO' | 'ENVIADO' | 'CONFIRMADO'
+  ) => {
+    const recordToSave: SlaughterhouseOrderRecord = {
+      ...updatedOrder,
+      status: nextStatus,
+    };
+    const updatedList = StorageService.saveSlaughterhouseOrder(recordToSave);
+    setSavedOrders(updatedList);
+    if (!editingOrderId || editingOrderId === recordToSave.id || draft.orderNumber === recordToSave.orderNumber) {
+      setEditingOrderId(recordToSave.id);
+      setOrderStatus(nextStatus);
+      setDraft((prev) => ({
+        ...prev,
+        notes: recordToSave.notes || '',
+      }));
+    }
+    setOfficialOrderModalRecord(recordToSave);
+    showToast(`Pedido Oficial ${recordToSave.orderNumber} salvo com status "${nextStatus}" no histórico e na nuvem.`);
   };
 
   const handlePrintOrder = (orderToPrint?: SlaughterhouseOrderRecord) => {
@@ -1742,6 +1796,16 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
 
             <button
               type="button"
+              onClick={() => handleOpenOfficialSupplierOrder()}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#113829] to-emerald-800 hover:from-emerald-900 hover:to-emerald-700 text-[#b5e550] border border-emerald-700 text-xs font-black shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
+              title="Gerar Pedido Oficial ao Fornecedor somente com Campos de Pedido (Peças), sem estoque nem sugestão"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              <span>Gerar Pedido Oficial</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleSaveOrderRecord(false)}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#113829] hover:bg-[#194d38] text-[#b5e550] text-xs font-bold shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
             >
@@ -1760,6 +1824,17 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
                 <span>Salvar como Novo</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => handleDownloadOrderExcel()}
+              disabled={isExportingExcel}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+              title="Exportar Relatório Excel (.XLSX) com Aba Pedido Oficial ao Fornecedor e Matriz Completa"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{isExportingExcel ? 'Exportando...' : 'Exportar Excel'}</span>
+            </button>
 
             <button
               type="button"
@@ -3834,7 +3909,16 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
                               </select>
                             </td>
                             <td className="py-2.5 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenOfficialSupplierOrder(ord)}
+                                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#113829] hover:bg-emerald-900 text-[#b5e550] text-[11px] font-extrabold transition cursor-pointer"
+                                  title="Abrir Pedido Oficial ao Fornecedor (somente Campos de Pedido)"
+                                >
+                                  <ClipboardCheck className="w-3.5 h-3.5" />
+                                  <span>Pedido Oficial</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => setViewingOrder(ord)}
@@ -3862,11 +3946,20 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => handleDownloadOrderExcel(ord)}
+                                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer"
+                                  title="Exportar relatório Excel (.XLSX)"
+                                >
+                                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                                  <span>Excel</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleDownloadOrderPdf(ord)}
                                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition cursor-pointer"
                                 >
                                   <FileText className="w-3.5 h-3.5" />
-                                  <span>Gerar PDF</span>
+                                  <span>PDF</span>
                                 </button>
                                 <button
                                   type="button"
@@ -3937,11 +4030,27 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => handleOpenOfficialSupplierOrder(viewingOrder)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#113829] hover:bg-emerald-900 text-[#b5e550] border border-emerald-700 text-xs font-extrabold transition cursor-pointer"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>Pedido Oficial Fornecedor</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleLoadOrderIntoDraft(viewingOrder, 'edit')}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Abrir / Editar na Planilha</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadOrderExcel(viewingOrder)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Exportar Excel</span>
                 </button>
                 <button
                   type="button"
@@ -3954,7 +4063,7 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePrintOrder(viewingOrder)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Imprimir</span>
@@ -4164,6 +4273,17 @@ export const SlaughterhouseOrderTab: React.FC<SlaughterhouseOrderTabProps> = ({
           </div>
         </div>
       )}
+
+      {/* 9. MODAL OFICIAL DE PEDIDO AO FORNECEDOR (SOMENTE CAMPOS DE PEDIDO EM PEÇAS — SEM ESTOQUE NEM SUGESTÃO) */}
+      <SupplierPurchaseOrderModal
+        isOpen={Boolean(officialOrderModalRecord)}
+        onClose={() => setOfficialOrderModalRecord(null)}
+        order={officialOrderModalRecord}
+        stores={stores}
+        onConfirmAndSave={handleConfirmOfficialSupplierOrder}
+        showToast={showToast}
+      />
     </div>
   );
 };
+
