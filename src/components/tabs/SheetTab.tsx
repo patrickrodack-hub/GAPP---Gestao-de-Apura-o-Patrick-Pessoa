@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { SheetRowData } from '../../types/erp';
 import { 
   calculateSheetTotals, 
@@ -41,7 +42,11 @@ import {
   Calendar,
   Printer,
   FileText,
-  FileUp
+  FileUp,
+  Maximize2,
+  Minimize2,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import { ClearDataModal } from '../modals/ClearDataModal';
 import { FormulaAuditModal } from '../modals/FormulaAuditModal';
@@ -139,6 +144,13 @@ export const SheetTab: React.FC<SheetTabProps> = ({
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isSalesImportModalOpen, setIsSalesImportModalOpen] = useState(false);
   const [salesImportNotice, setSalesImportNotice] = useState<string | null>(null);
+
+  // Fullscreen Elevated Overlay & Auto-Fit States (zero scrollbars by default in fullscreen)
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenViewMode, setFullscreenViewMode] = useState<'fit' | 'scroll'>('fit');
+  const [manualZoom, setManualZoom] = useState<number>(1);
+  const [fitScale, setFitScale] = useState<number>(1);
+  const [tableNaturalSize, setTableNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   
   // Snapshots & History States
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
@@ -188,6 +200,8 @@ export const SheetTab: React.FC<SheetTabProps> = ({
   const [tempValue, setTempValue] = useState<string>('');
 
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const fullscreenViewportRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
   const cellInputRef = useRef<HTMLInputElement | null>(null);
   const cellRefs = useRef<{ [key: string]: HTMLTableCellElement | null }>({});
   const isNavigatingRef = useRef<boolean>(false);
@@ -454,14 +468,133 @@ export const SheetTab: React.FC<SheetTabProps> = ({
     }
   }, [isEditing, selectedCell?.rowIdx, selectedCell?.colIdx]);
 
+  const isCompactFit = isFullscreen && fullscreenViewMode === 'fit';
+  const effectiveScale = fullscreenViewMode === 'fit' ? fitScale : manualZoom;
+
+  const recalcFullscreenScale = useCallback(() => {
+    if (!isFullscreen) return;
+    const viewport = fullscreenViewportRef.current;
+    const table = tableRef.current;
+    if (!viewport || !table) return;
+
+    const availW = Math.max(320, viewport.clientWidth - 16);
+    const availH = Math.max(220, viewport.clientHeight - 16);
+    const natW = table.offsetWidth;
+    const natH = table.offsetHeight;
+
+    if (natW > 0 && natH > 0) {
+      setTableNaturalSize((prev) =>
+        Math.abs(prev.w - natW) > 1 || Math.abs(prev.h - natH) > 1 ? { w: natW, h: natH } : prev
+      );
+      const scaleX = availW / natW;
+      const scaleY = availH / natH;
+      const rawScale = Math.min(scaleX, scaleY, 1.06) * 0.996;
+      const clamped = Math.max(0.32, Math.min(1.06, Number(rawScale.toFixed(4))));
+      setFitScale((prev) => (Math.abs(prev - clamped) > 0.002 ? clamped : prev));
+    }
+  }, [isFullscreen]);
+
+  useLayoutEffect(() => {
+    if (!isFullscreen) return;
+    recalcFullscreenScale();
+    const rafId = window.requestAnimationFrame(recalcFullscreenScale);
+
+    const viewport = fullscreenViewportRef.current;
+    const table = tableRef.current;
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            recalcFullscreenScale();
+          })
+        : null;
+
+    if (observer) {
+      if (viewport) observer.observe(viewport);
+      if (table) observer.observe(table);
+    }
+    window.addEventListener('resize', recalcFullscreenScale);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('resize', recalcFullscreenScale);
+    };
+  }, [isFullscreen, fullscreenViewMode, filteredRows.length, recalcFullscreenScale]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      tableContainerRef.current?.focus();
+    }, 30);
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        const anyModalOpen =
+          isClearModalOpen ||
+          isAuditModalOpen ||
+          isSaveModalOpen ||
+          isHistoryModalOpen ||
+          isPdfModalOpen ||
+          isReportModalOpen ||
+          isSalesImportModalOpen;
+        if (anyModalOpen || isEditing) return;
+        const activeEl = document.activeElement;
+        if (
+          activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLTextAreaElement ||
+          activeEl instanceof HTMLSelectElement
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setIsFullscreen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, [
+    isFullscreen,
+    isEditing,
+    isClearModalOpen,
+    isAuditModalOpen,
+    isSaveModalOpen,
+    isHistoryModalOpen,
+    isPdfModalOpen,
+    isReportModalOpen,
+    isSalesImportModalOpen,
+  ]);
+
+  const handleOpenFullscreen = () => {
+    setFullscreenViewMode('fit');
+    setManualZoom(1);
+    setIsFullscreen(true);
+  };
+
+  const handleAdjustZoom = (delta: number) => {
+    const base = fullscreenViewMode === 'fit' ? fitScale : manualZoom;
+    const next = Math.max(0.55, Math.min(1.25, Number((Math.round(base * 20) / 20 + delta).toFixed(2))));
+    setFullscreenViewMode('scroll');
+    setManualZoom(next);
+  };
+
   // Scroll active cell into view smoothly (Excel / Google Sheets behavior)
   const scrollCellIntoView = useCallback((rowIdx: number, colIdx: number) => {
+    // Em modo Tela Cheia com Ajuste Total, toda a matriz já está visível sem rolagem
+    if (isFullscreen && fullscreenViewMode === 'fit') return;
     const key = `${rowIdx}_${colIdx}`;
     const el = cellRefs.current[key];
     if (el) {
       el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     }
-  }, []);
+  }, [isFullscreen, fullscreenViewMode]);
 
   // Save current edited value into state and recalculate formulas
   const commitCurrentValue = useCallback((rowIdx: number, colIdx: number, rawVal: string) => {
@@ -628,6 +761,9 @@ export const SheetTab: React.FC<SheetTabProps> = ({
         e.preventDefault();
         setSelectedCell(null);
         setIsEditing(false);
+        if (isFullscreen) {
+          setIsFullscreen(false);
+        }
       } else if (
         !e.ctrlKey && 
         !e.metaKey && 
@@ -957,6 +1093,17 @@ export const SheetTab: React.FC<SheetTabProps> = ({
             <Eraser className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
             <span>Limpar Todas as Lojas</span>
           </button>
+
+          {/* Botão Tela Cheia (Destaque sem barras de rolagem) */}
+          <button
+            type="button"
+            onClick={handleOpenFullscreen}
+            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md hover:shadow-lg transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+            title="Abrir a planilha em Tela Cheia sobreposta com visualização integral sem barras de rolagem"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>Tela Cheia</span>
+          </button>
         </div>
       </div>
 
@@ -976,242 +1123,287 @@ export const SheetTab: React.FC<SheetTabProps> = ({
         </div>
       )}
 
-      {/* Main Matrix Table with Excel Style Keyboard Focus */}
-      <div 
-        ref={tableContainerRef}
-        tabIndex={0}
-        onKeyDown={handleTableKeyDown}
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-      >
-        <div className="overflow-auto max-h-[72vh] relative outline-none erp-scrollbar">
-          <table className="w-full text-xs text-left border-collapse select-none">
-            
+      {/* Main Matrix Table (Normal View or Elevated Fullscreen Portal) */}
+      {(() => {
+        const thPad = isCompactFit ? 'px-1 py-1 text-[9px] leading-tight' : 'px-2 py-2';
+        const groupThPad = isCompactFit ? 'px-1.5 py-1 text-[9.5px]' : 'px-3 py-2';
+        const priceTdPad = isCompactFit ? 'py-0.5 text-[9px]' : 'py-1';
+        const totalRow1Pad = isCompactFit ? 'py-1 text-[10px]' : 'py-2';
+        const totalRow2Pad = isCompactFit ? 'py-0.5 text-[9.5px]' : 'py-1';
+        const stickyLeftHeader = isCompactFit ? '' : 'sticky left-0 z-30';
+        const stickyLeftCell = isCompactFit ? '' : 'sticky left-0 z-10';
+
+        const matrixTable = (
+          <table
+            ref={tableRef}
+            className={`${isCompactFit ? 'w-max text-[10px]' : 'w-full text-xs'} text-left border-collapse select-none`}
+          >
             {/* Header Tier 1: Section Groups */}
-            <thead className="bg-slate-100 dark:bg-slate-950 sticky top-0 z-20 shadow-md">
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                <th rowSpan={2} className="px-3 py-3 sticky left-0 z-30 bg-slate-100 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 min-w-[170px] text-amber-700 dark:text-amber-400">
+            <thead className={`bg-slate-100 dark:bg-slate-950 ${isCompactFit ? '' : 'sticky top-0 z-20 shadow-md'}`}>
+              <tr className={`border-b border-slate-200 dark:border-slate-800 ${isCompactFit ? 'text-[9.5px]' : 'text-[11px]'} font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300`}>
+                <th
+                  rowSpan={2}
+                  className={`${isCompactFit ? 'px-2 py-1.5 min-w-[118px]' : 'px-3 py-3 min-w-[170px]'} ${stickyLeftHeader} bg-slate-100 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-400`}
+                >
                   Filial ({rows.length})
                 </th>
-                
+
                 {/* DADOS PARA A GERAÇÃO DE PEDIDO */}
-                <th colSpan={13} className="px-3 py-2 text-center bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300 border-r border-slate-200 dark:border-slate-800 border-b border-blue-200 dark:border-blue-900/50">
+                <th
+                  colSpan={13}
+                  className={`${groupThPad} text-center bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300 border-r border-slate-200 dark:border-slate-800 border-b border-blue-200 dark:border-blue-900/50`}
+                  title="Dianteiro = Câm. Diant + Tot. Diant • Coxão = Câm. Coxão + Tot. Coxão • Alcatrão = Câm. Alcatrão + Tot. Alcatrão • Boi = Σ/2 • Sugestão = Venda - Boi"
+                >
                   <div className="flex items-center justify-center gap-1.5">
                     <span>DADOS PARA A GERAÇÃO DE PEDIDO</span>
-                    <span className="text-[9px] font-normal text-blue-700 dark:text-blue-400 bg-blue-200/60 dark:bg-blue-900/60 px-1.5 py-0.2 rounded" title="Dianteiro = Câm. Diant + Tot. Diant • Coxão = Câm. Coxão + Tot. Coxão • Alcatrão = Câm. Alcatrão + Tot. Alcatrão • Boi = Σ/2 • Sugestão = Venda - Boi">
-                      Soma (Câmara + Desossa) • Pedidos Individuais • Boi = Σ/2
-                    </span>
+                    {!isCompactFit && (
+                      <span className="text-[9px] font-normal text-blue-700 dark:text-blue-400 bg-blue-200/60 dark:bg-blue-900/60 px-1.5 py-0.2 rounded">
+                        Soma (Câmara + Desossa) • Pedidos Individuais • Boi = Σ/2
+                      </span>
+                    )}
                   </div>
                 </th>
 
                 {/* PEÇA INTEIRA CÂMARA */}
-                <th colSpan={5} className="px-3 py-2 text-center bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border-r border-slate-200 dark:border-slate-800 border-b border-amber-200 dark:border-amber-900/50">
+                <th colSpan={5} className={`${groupThPad} text-center bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border-r border-slate-200 dark:border-slate-800 border-b border-amber-200 dark:border-amber-900/50`}>
                   PEÇA INTEIRA CÂMARA
                 </th>
 
                 {/* BALCÃO / CÂMARA / DESOSSA */}
-                <th colSpan={5} className="px-3 py-2 text-center bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 border-b border-emerald-200 dark:border-emerald-900/50">
+                <th
+                  colSpan={5}
+                  className={`${groupThPad} text-center bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 border-b border-emerald-200 dark:border-emerald-900/50`}
+                  title="Cortes Nobres do Traseiro"
+                >
                   <div className="flex items-center justify-center gap-1.5">
-                    <span>BALCÃO / CÂMARA / DESOSSA</span>
-                    <span className="text-[9px] font-normal text-emerald-700 dark:text-emerald-400 bg-emerald-200/60 dark:bg-emerald-900/60 px-1.5 py-0.2 rounded" title="Cortes Nobres do Traseiro">
-                      Nobres (Pç)
-                    </span>
+                    <span>{isCompactFit ? 'NOBRES (PÇ)' : 'BALCÃO / CÂMARA / DESOSSA'}</span>
+                    {!isCompactFit && (
+                      <span className="text-[9px] font-normal text-emerald-700 dark:text-emerald-400 bg-emerald-200/60 dark:bg-emerald-900/60 px-1.5 py-0.2 rounded">
+                        Nobres (Pç)
+                      </span>
+                    )}
                   </div>
                 </th>
 
                 {/* BALCÃO DE DESOSSA (DIANTEIRO) */}
-                <th colSpan={4} className="px-3 py-2 text-center bg-purple-100 dark:purple-950/60 text-purple-900 dark:text-purple-300 border-r border-slate-200 dark:border-slate-800 border-b border-purple-200 dark:border-purple-900/50">
+                <th
+                  colSpan={4}
+                  className={`${groupThPad} text-center bg-purple-100 dark:bg-purple-950/60 text-purple-900 dark:text-purple-300 border-r border-slate-200 dark:border-slate-800 border-b border-purple-200 dark:border-purple-900/50`}
+                  title="Cortes do Dianteiro"
+                >
                   <div className="flex items-center justify-center gap-1.5">
-                    <span>BALCÃO DE DESOSSA (DIANTEIRO)</span>
-                    <span className="text-[9px] font-normal text-purple-700 dark:text-purple-400 bg-purple-200/60 dark:bg-purple-900/60 px-1.5 py-0.2 rounded" title="Cortes do Dianteiro">
-                      Dianteiro (Pç)
-                    </span>
+                    <span>{isCompactFit ? 'DESOSSA DIANT.' : 'BALCÃO DE DESOSSA (DIANTEIRO)'}</span>
+                    {!isCompactFit && (
+                      <span className="text-[9px] font-normal text-purple-700 dark:text-purple-400 bg-purple-200/60 dark:bg-purple-900/60 px-1.5 py-0.2 rounded">
+                        Dianteiro (Pç)
+                      </span>
+                    )}
                   </div>
                 </th>
 
                 {/* BALCÃO DE DESOSSA (TRASEIRO) */}
-                <th colSpan={4} className="px-3 py-2 text-center bg-rose-100 dark:bg-rose-950/60 text-rose-900 dark:text-rose-300 border-r border-slate-200 dark:border-slate-800 border-b border-rose-200 dark:border-rose-900/50">
+                <th
+                  colSpan={4}
+                  className={`${groupThPad} text-center bg-rose-100 dark:bg-rose-950/60 text-rose-900 dark:text-rose-300 border-r border-slate-200 dark:border-slate-800 border-b border-rose-200 dark:border-rose-900/50`}
+                  title="Cortes do Coxão / Traseiro"
+                >
                   <div className="flex items-center justify-center gap-1.5">
-                    <span>BALCÃO DE DESOSSA (TRASEIRO)</span>
-                    <span className="text-[9px] font-normal text-rose-700 dark:text-rose-400 bg-rose-200/60 dark:bg-rose-900/60 px-1.5 py-0.2 rounded" title="Cortes do Coxão / Traseiro">
-                      Traseiro (Pç)
-                    </span>
+                    <span>{isCompactFit ? 'DESOSSA TRAS.' : 'BALCÃO DE DESOSSA (TRASEIRO)'}</span>
+                    {!isCompactFit && (
+                      <span className="text-[9px] font-normal text-rose-700 dark:text-rose-400 bg-rose-200/60 dark:bg-rose-900/60 px-1.5 py-0.2 rounded">
+                        Traseiro (Pç)
+                      </span>
+                    )}
                   </div>
                 </th>
 
                 {/* CÂMARA / BALCÃO E DESOSSA */}
-                <th colSpan={6} className="px-3 py-2 text-center bg-teal-100 dark:bg-teal-950/60 text-teal-900 dark:text-teal-300 border-b border-teal-200 dark:border-teal-900/50">
+                <th
+                  colSpan={6}
+                  className={`${groupThPad} text-center bg-teal-100 dark:bg-teal-950/60 text-teal-900 dark:text-teal-300 border-b border-teal-200 dark:border-teal-900/50`}
+                  title="Sugestão = Banda Pç - Venda • Pedido = Qtd Pedida"
+                >
                   <div className="flex items-center justify-center gap-1.5">
-                    <span>CÂMARA / BALCÃO E DESOSSA</span>
-                    <span className="text-[9px] font-normal text-teal-700 dark:text-teal-400 bg-teal-200/60 dark:bg-teal-900/60 px-1.5 py-0.2 rounded" title="Sugestão = Banda Pç - Venda • Pedido = Qtd Pedida">
-                      Sug = Pç - Venda • Pedido = Qtd
-                    </span>
+                    <span>{isCompactFit ? 'SUÍNO / BANDA' : 'CÂMARA / BALCÃO E DESOSSA'}</span>
+                    {!isCompactFit && (
+                      <span className="text-[9px] font-normal text-teal-700 dark:text-teal-400 bg-teal-200/60 dark:bg-teal-900/60 px-1.5 py-0.2 rounded">
+                        Sug = Pç - Venda • Pedido = Qtd
+                      </span>
+                    )}
                   </div>
                 </th>
               </tr>
 
               {/* Header Tier 2: Column Names */}
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase font-semibold text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/90">
+              <tr className={`border-b border-slate-200 dark:border-slate-800 ${isCompactFit ? 'text-[9px]' : 'text-[10px]'} uppercase font-semibold text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/90`}>
                 {/* PEDIDO */}
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30" title="Dianteiro = Câmara Dianteiro + Tot. Diant. da Desossa">Dianteiro</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30" title="Traseiro = Câmara Traseiro">Traseiro</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30" title="Coxão = Câmara Coxão + Tot. Coxão da Desossa">Coxão</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30" title="Alcatrão = Câmara Alcatrão + Tot. Alcatrão da Desossa">Alcatrão</th>
-                <th 
-                  className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-bold whitespace-nowrap" 
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30`} title="Dianteiro = Câmara Dianteiro + Tot. Diant. da Desossa">{isCompactFit ? 'Diant' : 'Dianteiro'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30`} title="Traseiro = Câmara Traseiro">{isCompactFit ? 'Tras' : 'Traseiro'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30`} title="Coxão = Câmara Coxão + Tot. Coxão da Desossa">Coxão</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30`} title="Alcatrão = Câmara Alcatrão + Tot. Alcatrão da Desossa">{isCompactFit ? 'Alcat' : 'Alcatrão'}</th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-bold whitespace-nowrap`}
                   title="PEDIDO ALCATRAO: Quantidade pedida de Alcatrão pela filial para compra direta"
                 >
-                  <span className="block leading-tight text-indigo-950 dark:text-indigo-100 font-black">PEDIDO</span>
-                  <span className="text-[9px] font-bold text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">ALCATRAO</span>
+                  <span className="block leading-tight text-indigo-950 dark:text-indigo-100 font-black">{isCompactFit ? 'PED.' : 'PEDIDO'}</span>
+                  <span className="text-[8.5px] font-bold text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">{isCompactFit ? 'ALCAT' : 'ALCATRAO'}</span>
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30" title="Costela G. = Câmara Costela Gaúcha">Cost. G</th>
-                <th 
-                  className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-bold whitespace-nowrap" 
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-blue-900 dark:text-blue-200 font-bold bg-blue-50/50 dark:bg-blue-950/30`} title="Costela G. = Câmara Costela Gaúcha">Cost. G</th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-bold whitespace-nowrap`}
                   title="PEDIDO COSTELA: Quantidade pedida de Costela Gaúcha pela filial para compra direta"
                 >
-                  <span className="block leading-tight text-indigo-950 dark:text-indigo-100 font-black">PEDIDO</span>
-                  <span className="text-[9px] font-bold text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">COSTELA</span>
+                  <span className="block leading-tight text-indigo-950 dark:text-indigo-100 font-black">{isCompactFit ? 'PED.' : 'PEDIDO'}</span>
+                  <span className="text-[8.5px] font-bold text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">{isCompactFit ? 'COST' : 'COSTELA'}</span>
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 bg-blue-100/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-bold" title="Boi = (Dianteiro + Traseiro + Coxão + Alcatrão) / 2">
-                  Boi (Calc)
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 bg-blue-100/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 font-bold`} title="Boi = (Dianteiro + Traseiro + Coxão + Alcatrão) / 2">
+                  {isCompactFit ? 'Boi' : 'Boi (Calc)'}
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 font-bold">
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 font-bold`}>
                   Venda
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300" title="Sugestão = Venda - Boi">
-                  Sugestão
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`} title="Sugestão = Venda - Boi">
+                  {isCompactFit ? 'Sug.' : 'Sugestão'}
                 </th>
-                <th 
-                  className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 font-bold" 
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 font-bold`}
                   title="Quantidade real lançada para o pedido desta filial"
                 >
                   <span className="block">Pedido</span>
-                  <span className="text-[9px] font-normal text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">(Qtd Real)</span>
+                  <span className="text-[8.5px] font-normal text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">{isCompactFit ? '(Real)' : '(Qtd Real)'}</span>
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">P. Trânsito</th>
-                <th 
-                  className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-amber-800 dark:text-amber-300 bg-amber-50/50 dark:bg-amber-950/30 whitespace-nowrap" 
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>{isCompactFit ? 'Trâns.' : 'P. Trânsito'}</th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-amber-800 dark:text-amber-300 bg-amber-50/50 dark:bg-amber-950/30 ${isCompactFit ? '' : 'whitespace-nowrap'}`}
                   title="Informação sincronizada do Portal de Membros: Confirmação se a filial recebeu boi hoje"
                 >
-                  <span className="block leading-tight">Recebeu boi hoje ?</span>
+                  {isCompactFit ? (
+                    <>
+                      <span className="block leading-tight">Recebeu</span>
+                      <span className="block leading-tight">Boi?</span>
+                    </>
+                  ) : (
+                    <span className="block leading-tight">Recebeu boi hoje ?</span>
+                  )}
                 </th>
 
                 {/* CÂMARA */}
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">Dianteiro</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">Traseiro</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">Coxão</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">Alcatrão</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">Costela G.</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>{isCompactFit ? 'Diant' : 'Dianteiro'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>{isCompactFit ? 'Tras' : 'Traseiro'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>Coxão</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>{isCompactFit ? 'Alcat' : 'Alcatrão'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>{isCompactFit ? 'Cost.G' : 'Costela G.'}</th>
 
                 {/* BALCAO / CÂMARA / DESOSSA */}
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300">
-                  Alcatra Pç
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300`}>
+                  {isCompactFit ? 'Alcat.' : 'Alcatra Pç'}
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300">
-                  Contra Filé Pç
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300`}>
+                  {isCompactFit ? 'C.Filé' : 'Contra Filé Pç'}
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300">
-                  Picanha Pç
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300`}>
+                  {isCompactFit ? 'Pican.' : 'Picanha Pç'}
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300">
-                  Filé Mignon Pç
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-emerald-700 dark:text-emerald-300`}>
+                  {isCompactFit ? 'Mignon' : 'Filé Mignon Pç'}
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">
-                  Cost. Cong.
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>
+                  {isCompactFit ? 'C.Cong' : 'Cost. Cong.'}
                 </th>
 
                 {/* DIANTEIRO */}
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300">Paleta Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300">Acém Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300">Peito Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300">Músculo Pç</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300`}>{isCompactFit ? 'Paleta' : 'Paleta Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300`}>{isCompactFit ? 'Acém' : 'Acém Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300`}>{isCompactFit ? 'Peito' : 'Peito Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-purple-700 dark:text-purple-300`}>{isCompactFit ? 'Músc.' : 'Músculo Pç'}</th>
 
                 {/* COXAO / TRASEIRO */}
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300">Chã Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300">Patinho Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300">Lag. Red. Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300">Lag. Plano Pç</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`}>{isCompactFit ? 'Chã' : 'Chã Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`}>{isCompactFit ? 'Pat.' : 'Patinho Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`}>{isCompactFit ? 'L.Red' : 'Lag. Red. Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`}>{isCompactFit ? 'L.Plan' : 'Lag. Plano Pç'}</th>
 
                 {/* CÂMARA / BALCÃO E DESOSSA (SUÍNO / BANDA) */}
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-teal-700 dark:text-teal-300">Banda Pç</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 font-bold">Venda</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300" title="Sugestão = Banda Pç - Venda">Sugestão</th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 font-bold" title="Quantidade pedida de banda suína">
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-teal-700 dark:text-teal-300`}>{isCompactFit ? 'Banda' : 'Banda Pç'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 font-bold`}>Venda</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`} title="Sugestão = Banda Pç - Venda">{isCompactFit ? 'Sug.' : 'Sugestão'}</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 font-bold`} title="Quantidade pedida de banda suína">
                   <span className="block">Pedido</span>
-                  <span className="text-[9px] font-normal text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">(Banda)</span>
+                  <span className="text-[8.5px] font-normal text-indigo-600 dark:text-indigo-400 block tracking-tight leading-none">(Banda)</span>
                 </th>
-                <th className="px-2 py-2 text-center border-r border-slate-200 dark:border-slate-800">Cost. Suína</th>
-                <th className="px-2 py-2 text-center">Pernil</th>
+                <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800`}>{isCompactFit ? 'C.Suín' : 'Cost. Suína'}</th>
+                <th className={`${thPad} text-center`}>Pernil</th>
               </tr>
 
               {/* Reference Prices row directly from spreadsheet */}
-              <tr className="bg-amber-100/70 dark:bg-amber-950/40 text-[10px] font-mono text-amber-900 dark:text-amber-300/90 border-b border-amber-300 dark:border-amber-900/60">
-                <td className="px-3 py-1.5 sticky left-0 z-30 bg-amber-100 dark:bg-amber-950 border-r border-slate-200 dark:border-slate-800 font-sans font-bold">
+              <tr className={`bg-amber-100/70 dark:bg-amber-950/40 ${isCompactFit ? 'text-[9px]' : 'text-[10px]'} font-mono tabular-nums text-amber-900 dark:text-amber-300/90 border-b border-amber-300 dark:border-amber-900/60`}>
+                <td className={`${isCompactFit ? 'px-2 py-0.5' : 'px-3 py-1.5'} ${stickyLeftHeader} bg-amber-100 dark:bg-amber-950 border-r border-slate-200 dark:border-slate-800 font-sans font-bold`}>
                   Preço Base (R$/kg)
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">29,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30" title="Custo de Compra Alcatrão">{alcatraoCost.toFixed(2).replace('.', ',')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">25,50</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30" title="Custo de Compra Costela G.">{costelaCost.toFixed(2).replace('.', ',')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300" title="Custo Boi / Carcaça">{boiCost.toFixed(2).replace('.', ',')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>29,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30`} title="Custo de Compra Alcatrão">{alcatraoCost.toFixed(2).replace('.', ',')}</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>25,50</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30`} title="Custo de Compra Costela G.">{costelaCost.toFixed(2).replace('.', ',')}</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300`} title="Custo Boi / Carcaça">{boiCost.toFixed(2).replace('.', ',')}</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">29,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">25,50</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>29,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>25,50</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">39,90</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">39,90</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">39,90</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">39,90</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">25,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>39,90</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>39,90</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>39,90</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>39,90</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>25,00</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">25,00</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>25,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>26,00</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">31,50</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">31,50</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">31,50</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">31,50</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
 
                 {/* SUÍNO / BANDA PREÇO BASE */}
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300" title="Custo Banda Suína">{bandaCost.toFixed(2).replace('.', ',')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">35,00</td>
-                <td className="text-center py-1">9,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-300`} title="Custo Banda Suína">{bandaCost.toFixed(2).replace('.', ',')}</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>35,00</td>
+                <td className={`text-center ${priceTdPad}`}>9,00</td>
               </tr>
             </thead>
 
             {/* Store Rows */}
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-[11px]">
+            <tbody className={`divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums ${isCompactFit ? 'text-[10.5px]' : 'text-[11px]'}`}>
               {filteredRows.map((row, idx) => {
                 const isEven = idx % 2 === 0;
                 const isRowSelected = selectedCell?.rowIdx === idx;
                 return (
-                  <tr 
+                  <tr
                     key={row.storeId}
                     className={`transition-colors ${
-                      isRowSelected 
-                        ? 'bg-blue-50/40 dark:bg-blue-950/30' 
+                      isRowSelected
+                        ? 'bg-blue-50/40 dark:bg-blue-950/30'
                         : isEven ? 'bg-white dark:bg-slate-900' : 'bg-slate-50/70 dark:bg-slate-950/40'
                     }`}
                   >
-                    {/* Store Name (Sticky Left Column) */}
-                    <td className={`px-3 py-2 sticky left-0 z-10 border-r border-slate-200 dark:border-slate-800 font-sans font-semibold whitespace-nowrap ${
-                      isRowSelected 
-                        ? 'bg-blue-100/90 dark:bg-blue-950 text-blue-900 dark:text-blue-200' 
+                    {/* Store Name (Sticky Left Column in Scroll Mode) */}
+                    <td className={`${isCompactFit ? 'px-2 py-1 text-[10px]' : 'px-3 py-2'} ${stickyLeftCell} border-r border-slate-200 dark:border-slate-800 font-sans font-semibold whitespace-nowrap ${
+                      isRowSelected
+                        ? 'bg-blue-100/90 dark:bg-blue-950 text-blue-900 dark:text-blue-200'
                         : isEven ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200' : 'bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200'
                     }`}>
                       <div className="flex items-center justify-between gap-1">
@@ -1276,7 +1468,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                       const boiVal = row.boi ?? Math.round(((Number(row.pedidoDianteiro || 0) + Number(row.pedidoTraseiro || 0) + Number(row.pedidoCoxao || 0) + Number(row.pedidoAlcatrao || 0)) / 2));
                       return (
                         <td 
-                          className="px-2 py-1.5 text-center border-r border-slate-200 dark:border-slate-800 font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-50/50 dark:bg-blue-950/30" 
+                          className={`${isCompactFit ? 'px-1 py-0.5' : 'px-2 py-1.5'} text-center border-r border-slate-200 dark:border-slate-800 font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-50/50 dark:bg-blue-950/30`} 
                           title={`Boi = (${row.pedidoDianteiro} + ${row.pedidoTraseiro} + ${row.pedidoCoxao} + ${row.pedidoAlcatrao}) / 2 = ${boiVal}`}
                         >
                           {boiVal}
@@ -1297,7 +1489,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
 
                     {/* Sugestão = Venda - Boi */}
                     <td 
-                      className={`px-2 py-1.5 text-center border-r border-slate-200 dark:border-slate-800 font-mono font-bold ${
+                      className={`${isCompactFit ? 'px-1 py-0.5' : 'px-2 py-1.5'} text-center border-r border-slate-200 dark:border-slate-800 font-mono font-bold ${
                         row.sugestaoPedido < 0 
                           ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/20' 
                           : 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/20'
@@ -1314,7 +1506,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                     {renderCell(row, idx, 'pTransito')}
 
                     {/* Recebeu Boi Hoje? */}
-                    <td className="px-2 py-1.5 text-center border-r border-slate-200 dark:border-slate-800 font-sans">
+                    <td className={`${isCompactFit ? 'px-1 py-0.5' : 'px-2 py-1.5'} text-center border-r border-slate-200 dark:border-slate-800 font-sans`}>
                       <button
                         type="button"
                         onClick={() => {
@@ -1324,7 +1516,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                           };
                           onUpdateRow(updated);
                         }}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                        className={`inline-flex items-center ${isCompactFit ? 'gap-0.5 px-1.5 py-0.2 text-[9px]' : 'gap-1 px-2 py-0.5 text-[10px]'} rounded-full font-bold border transition cursor-pointer ${
                           row.recebeuBoiHoje
                             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200 shadow-2xs'
                             : 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border-rose-300 dark:border-rose-700 hover:bg-rose-200 shadow-2xs'
@@ -1333,12 +1525,12 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                       >
                         {row.recebeuBoiHoje ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 stroke-[3]" />
+                            <Check className={`${isCompactFit ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-emerald-600 dark:text-emerald-400 stroke-[3]`} />
                             <span>SIM</span>
                           </>
                         ) : (
                           <>
-                            <X className="w-3 h-3 text-rose-600 dark:text-rose-400 stroke-[3]" />
+                            <X className={`${isCompactFit ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-rose-600 dark:text-rose-400 stroke-[3]`} />
                             <span>NÃO</span>
                           </>
                         )}
@@ -1375,7 +1567,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                     {renderCell(row, idx, 'bandaPecas', 'font-bold text-teal-700 dark:text-teal-300 font-mono')}
                     {renderCell(row, idx, 'bandaVenda', 'text-amber-700 dark:text-amber-400 font-bold font-mono')}
                     <td 
-                      className={`px-2 py-1.5 text-center border-r border-slate-200 dark:border-slate-800 font-mono font-bold ${
+                      className={`${isCompactFit ? 'px-1 py-0.5' : 'px-2 py-1.5'} text-center border-r border-slate-200 dark:border-slate-800 font-mono font-bold ${
                         (row.bandaSugestao ?? 0) < 0 
                           ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/20' 
                           : 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/20'
@@ -1393,156 +1585,156 @@ export const SheetTab: React.FC<SheetTabProps> = ({
             </tbody>
 
             {/* Total Footer (Exactly as in PDF) */}
-            <tfoot className="sticky bottom-0 z-20 bg-slate-100 dark:bg-slate-950 font-bold border-t-2 border-amber-500/70 shadow-2xl">
+            <tfoot className={`${isCompactFit ? '' : 'sticky bottom-0 z-20 shadow-2xl'} bg-slate-100 dark:bg-slate-950 font-bold border-t-2 border-amber-500/70`}>
               {/* Row 1: Total Peça */}
-              <tr className="text-amber-800 dark:text-amber-300 text-[11px] bg-slate-100 dark:bg-slate-950/95 font-mono">
-                <td className="px-3 py-2 sticky left-0 z-30 bg-slate-100 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 font-sans tracking-wide text-amber-700 dark:text-amber-400">
+              <tr className={`text-amber-800 dark:text-amber-300 ${isCompactFit ? 'text-[10px]' : 'text-[11px]'} bg-slate-100 dark:bg-slate-950/95 font-mono tabular-nums`}>
+                <td className={`${isCompactFit ? 'px-2 py-1' : 'px-3 py-2'} ${stickyLeftHeader} bg-slate-100 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 font-sans tracking-wide text-amber-700 dark:text-amber-400`}>
                   Total Peça &gt;&gt;&gt;
                 </td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.pedidoDianteiro}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.pedidoTraseiro}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.pedidoCoxao}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.pedidoAlcatrao}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 text-indigo-800 dark:text-indigo-300 font-bold bg-indigo-100/60 dark:bg-indigo-950/60 font-mono">{totals.pedidoAlcatraoReal || 0}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.pedidoCostelaGaucha}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 text-indigo-800 dark:text-indigo-300 font-bold bg-indigo-100/60 dark:bg-indigo-950/60 font-mono">{totals.pedidoCostelaReal || 0}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-300 font-bold bg-blue-100/50 dark:bg-blue-950/50 font-mono">
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.pedidoDianteiro}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.pedidoTraseiro}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.pedidoCoxao}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.pedidoAlcatrao}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 text-indigo-800 dark:text-indigo-300 font-bold bg-indigo-100/60 dark:bg-indigo-950/60 font-mono`}>{totals.pedidoAlcatraoReal || 0}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.pedidoCostelaGaucha}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 text-indigo-800 dark:text-indigo-300 font-bold bg-indigo-100/60 dark:bg-indigo-950/60 font-mono`}>{totals.pedidoCostelaReal || 0}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-300 font-bold bg-blue-100/50 dark:bg-blue-950/50 font-mono`}>
                   {Math.round(totals.boi)}
                 </td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-400 font-bold">{totals.venda}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300">{Math.round(totals.sugestaoPedido)}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 font-bold bg-indigo-100/50 dark:bg-indigo-950/50 font-mono">
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-400 font-bold`}>{totals.venda}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300`}>{Math.round(totals.sugestaoPedido)}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 font-bold bg-indigo-100/50 dark:bg-indigo-950/50 font-mono`}>
                   {totals.pedidoFinal}
                 </td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.pTransito}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 font-sans text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.pTransito}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-sans text-[10px] text-emerald-700 dark:text-emerald-400 font-bold`}>
                   {rows.filter(r => r.recebeuBoiHoje).length} SIM
                 </td>
 
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.camaraDianteiro}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.camaraTraseiro}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.camaraCoxao}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.camaraAlcatrao}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.camaraCostelaGaucha}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.camaraDianteiro}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.camaraTraseiro}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.camaraCoxao}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.camaraAlcatrao}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.camaraCostelaGaucha}</td>
 
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.alcatra}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.contraFile}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.picanha}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.fileMignon}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.costelaCong}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.alcatra}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.contraFile}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.picanha}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.fileMignon}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.costelaCong}</td>
 
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.paletaPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.acemPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.peitoPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.musculoPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.paletaPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.acemPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.peitoPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.musculoPecas}</td>
 
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.chaPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.patinhoPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.lagartoRedondoPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.lagartoPlanoPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.chaPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.patinhoPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.lagartoRedondoPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.lagartoPlanoPecas}</td>
 
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-teal-700 dark:text-teal-300">{totals.bandaPecas}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-amber-700 dark:text-amber-400">{totals.bandaVenda}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-slate-700 dark:text-slate-300">{Math.round(totals.bandaSugestao)}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-100/50 dark:bg-indigo-950/50">{totals.bandaPedido}</td>
-                <td className="text-center py-2 border-r border-slate-200 dark:border-slate-800">{totals.costelaSuinaPecas}</td>
-                <td className="text-center py-2">{totals.pernilPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-teal-700 dark:text-teal-300`}>{totals.bandaPecas}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-amber-700 dark:text-amber-400`}>{totals.bandaVenda}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-slate-700 dark:text-slate-300`}>{Math.round(totals.bandaSugestao)}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-100/50 dark:bg-indigo-950/50`}>{totals.bandaPedido}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.costelaSuinaPecas}</td>
+                <td className={`text-center ${totalRow1Pad}`}>{totals.pernilPecas}</td>
               </tr>
 
               {/* Row 2: TOTAL EM KG (100% Real com base na Desossa informada) */}
-              <tr className="text-slate-600 dark:text-slate-300 text-[10px] bg-slate-50 dark:bg-slate-950 font-mono">
-                <td className="px-3 py-1.5 sticky left-0 z-30 bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 font-sans tracking-wide text-slate-800 dark:text-slate-200">
+              <tr className={`text-slate-600 dark:text-slate-300 ${isCompactFit ? 'text-[9.5px]' : 'text-[10px]'} bg-slate-50 dark:bg-slate-950 font-mono tabular-nums`}>
+                <td className={`${isCompactFit ? 'px-2 py-0.5' : 'px-3 py-1.5'} ${stickyLeftHeader} bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 font-sans tracking-wide text-slate-800 dark:text-slate-200`}>
                   TOTAL EM KG ({effectiveDesossaCarcassWeight}kg)
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`Câmara (${footerMetrics.camaraDianteiroKg.toLocaleString('pt-BR')} kg) + Desossa Dianteiro`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`Câmara (${footerMetrics.camaraDianteiroKg.toLocaleString('pt-BR')} kg) + Desossa Dianteiro`}>
                   {footerMetrics.pedidoDianteiroKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraTraseiro} pç × ${footerMetrics.traseiroPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraTraseiro} pç × ${footerMetrics.traseiroPieceKg} kg`}>
                   {footerMetrics.pedidoTraseiroKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`Câmara (${footerMetrics.camaraCoxaoKg.toLocaleString('pt-BR')} kg) + Desossa Coxão`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`Câmara (${footerMetrics.camaraCoxaoKg.toLocaleString('pt-BR')} kg) + Desossa Coxão`}>
                   {footerMetrics.pedidoCoxaoKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`Câmara (${footerMetrics.camaraAlcatraoKg.toLocaleString('pt-BR')} kg) + Desossa Alcatrão`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`Câmara (${footerMetrics.camaraAlcatraoKg.toLocaleString('pt-BR')} kg) + Desossa Alcatrão`}>
                   {footerMetrics.pedidoAlcatraoKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 font-mono font-bold" title={`${totals.pedidoAlcatraoReal || 0} pç × ${footerMetrics.alcatraoPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 font-mono font-bold`} title={`${totals.pedidoAlcatraoReal || 0} pç × ${footerMetrics.alcatraoPieceKg} kg`}>
                   {footerMetrics.pedidoAlcatraoRealKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraCostelaGaucha} pç × ${footerMetrics.costelaPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraCostelaGaucha} pç × ${footerMetrics.costelaPieceKg} kg`}>
                   {footerMetrics.pedidoCostelaGauchaKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 font-mono font-bold" title={`${totals.pedidoCostelaReal || 0} pç × ${footerMetrics.costelaPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 font-mono font-bold`} title={`${totals.pedidoCostelaReal || 0} pç × ${footerMetrics.costelaPieceKg} kg`}>
                   {footerMetrics.pedidoCostelaRealKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-mono" title={`${Math.round(totals.boi)} × ${effectiveDesossaCarcassWeight} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-blue-600 dark:text-blue-400 font-mono`} title={`${Math.round(totals.boi)} × ${effectiveDesossaCarcassWeight} kg`}>
                   {footerMetrics.boiKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-amber-600 dark:text-amber-400 font-mono" title={`Total real de vendas (base ${effectiveDesossaCarcassWeight} kg)`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-amber-600 dark:text-amber-400 font-mono`} title={`Total real de vendas (base ${effectiveDesossaCarcassWeight} kg)`}>
                   {footerMetrics.vendaKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-500 font-mono" title={`${Math.round(totals.sugestaoPedido)} × ${effectiveDesossaCarcassWeight} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-500 font-mono`} title={`${Math.round(totals.sugestaoPedido)} × ${effectiveDesossaCarcassWeight} kg`}>
                   {footerMetrics.sugestaoPedidoKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-indigo-600 dark:text-indigo-400 font-mono font-bold" title={`${totals.pedidoFinal} × ${effectiveDesossaCarcassWeight} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-indigo-600 dark:text-indigo-400 font-mono font-bold`} title={`${totals.pedidoFinal} × ${effectiveDesossaCarcassWeight} kg`}>
                   {footerMetrics.pedidoFinalKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.pTransito} × ${effectiveDesossaCarcassWeight} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.pTransito} × ${effectiveDesossaCarcassWeight} kg`}>
                   {footerMetrics.pTransitoKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400">-</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraDianteiro} pç × ${footerMetrics.dianteiroPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraDianteiro} pç × ${footerMetrics.dianteiroPieceKg} kg`}>
                   {footerMetrics.camaraDianteiroKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraTraseiro} pç × ${footerMetrics.traseiroPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraTraseiro} pç × ${footerMetrics.traseiroPieceKg} kg`}>
                   {footerMetrics.camaraTraseiroKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraCoxao} pç × ${footerMetrics.coxaoPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraCoxao} pç × ${footerMetrics.coxaoPieceKg} kg`}>
                   {footerMetrics.camaraCoxaoKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraAlcatrao} pç × ${footerMetrics.alcatraoPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraAlcatrao} pç × ${footerMetrics.alcatraoPieceKg} kg`}>
                   {footerMetrics.camaraAlcatraoKg.toLocaleString('pt-BR')}
                 </td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800" title={`${totals.camaraCostelaGaucha} pç × ${footerMetrics.costelaPieceKg} kg`}>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`} title={`${totals.camaraCostelaGaucha} pç × ${footerMetrics.costelaPieceKg} kg`}>
                   {footerMetrics.camaraCostelaGauchaKg.toLocaleString('pt-BR')}
                 </td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.alcatraKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.contraFileKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.picanhaKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.fileMignonKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{footerMetrics.costelaCongKg.toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.alcatraKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.contraFileKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.picanhaKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.fileMignonKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{footerMetrics.costelaCongKg.toLocaleString('pt-BR')}</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.paletaKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.acemKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.peitoKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.musculoKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.paletaKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.acemKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.peitoKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.musculoKg).toLocaleString('pt-BR')}</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.chaKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.patinhoKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.lagartoRedondoKg).toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800">{Math.round(totals.lagartoPlanoKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.chaKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.patinhoKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.lagartoRedondoKg).toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.lagartoPlanoKg).toLocaleString('pt-BR')}</td>
 
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400">-</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-600 dark:text-indigo-400 font-mono">{footerMetrics.bandaPedidoKg.toLocaleString('pt-BR')}</td>
-                <td className="text-center py-1 border-r border-slate-200 dark:border-slate-800 text-slate-400">-</td>
-                <td className="text-center py-1 text-slate-400">-</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-indigo-600 dark:text-indigo-400 font-mono`}>{footerMetrics.bandaPedidoKg.toLocaleString('pt-BR')}</td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
+                <td className={`text-center ${totalRow2Pad} text-slate-400`}>-</td>
               </tr>
 
               {/* Row 3: TOTAL GERAL EM R$ (100% Real com base no pedido e Desossa informada) */}
-              <tr className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400 font-mono text-xs border-t border-emerald-300 dark:border-emerald-800/60">
-                <td className="px-3 py-2.5 sticky left-0 z-30 bg-emerald-100 dark:bg-emerald-950 border-r border-slate-200 dark:border-slate-800 font-sans font-bold flex items-center justify-between gap-2">
+              <tr className={`bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400 font-mono tabular-nums ${isCompactFit ? 'text-[10.5px]' : 'text-xs'} border-t border-emerald-300 dark:border-emerald-800/60`}>
+                <td className={`${isCompactFit ? 'px-2 py-1.5' : 'px-3 py-2.5'} ${stickyLeftHeader} bg-emerald-100 dark:bg-emerald-950 border-r border-slate-200 dark:border-slate-800 font-sans font-bold flex items-center justify-between gap-2`}>
                   <span>TOTAL GERAL</span>
-                  <span className="text-xs font-mono text-emerald-900 dark:text-emerald-300">
+                  <span className={`${isCompactFit ? 'text-[10.5px]' : 'text-xs'} font-mono text-emerald-900 dark:text-emerald-300`}>
                     {formatCurrencyBRL(footerMetrics.totalGeralR$)}
                   </span>
                 </td>
-                <td colSpan={37} className="px-4 py-2 text-right text-emerald-900 dark:text-emerald-300 font-sans text-xs">
+                <td colSpan={37} className={`${isCompactFit ? 'px-3 py-1.5 text-[10.5px]' : 'px-4 py-2 text-xs'} text-right text-emerald-900 dark:text-emerald-300 font-sans`}>
                   Total Real do Pedido ({yieldBasis === 'carcass' ? 'Carcaça' : 'Meia Carcaça'} {effectiveDesossaCarcassWeight}kg • {footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg):{' '}
-                  <strong className="font-mono text-slate-900 dark:text-white text-sm">
+                  <strong className={`font-mono text-slate-900 dark:text-white ${isCompactFit ? 'text-xs' : 'text-sm'}`}>
                     {formatCurrencyBRL(footerMetrics.totalGeralR$)}
                   </strong>{' '}
                   (Lote Consolidado das {rows.length} Lojas)
@@ -1550,8 +1742,360 @@ export const SheetTab: React.FC<SheetTabProps> = ({
               </tr>
             </tfoot>
           </table>
-        </div>
-      </div>
+        );
+
+        const fullscreenPortal =
+          isFullscreen && typeof document !== 'undefined'
+            ? createPortal(
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Planilha de Compra de Boi em Tela Cheia"
+                  className="fixed inset-0 z-[9000] bg-slate-950/80 backdrop-blur-md p-1.5 sm:p-2.5 flex flex-col animate-fade-in"
+                >
+                  <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-300/90 dark:border-slate-700 shadow-[0_25px_80px_-15px_rgba(0,0,0,0.7)] overflow-hidden">
+                    {/* Barra Operacional Compacta da Tela Cheia */}
+                    <div className="px-3 py-2 bg-slate-900 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileSpreadsheet className="w-4 h-4 text-amber-400 shrink-0" />
+                          <span className="text-xs sm:text-sm font-bold tracking-tight text-white whitespace-nowrap">
+                            Planilha de Compra de Boi
+                          </span>
+                          <span className="hidden md:inline text-xs text-slate-400 whitespace-nowrap">
+                            · {rows.length} Filiais
+                          </span>
+                        </div>
+
+                        {/* Controle inline Desossa na Tela Cheia */}
+                        <div className="flex items-center rounded-lg border border-purple-500/40 bg-purple-950/60 overflow-hidden shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleToggleYieldBasis}
+                            className="px-2 py-1 hover:bg-purple-900/70 text-purple-200 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                            title="Alternar base de Desossa (Carcaça / Meia Carcaça)"
+                          >
+                            <Scissors className="w-3 h-3 text-purple-300" />
+                            <span>{yieldBasis === 'carcass' ? 'Carcaça' : 'Meia Carc.'}</span>
+                          </button>
+                          <div className="flex items-center border-l border-purple-500/30 bg-slate-950/70 px-1.5 py-0.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={2000}
+                              step="1"
+                              value={desossaWeightInput}
+                              onChange={(e) => setDesossaWeightInput(e.target.value)}
+                              onBlur={handleCommitInlineDesossaWeight}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') e.currentTarget.blur();
+                                else if (e.key === 'Escape') {
+                                  setDesossaWeightInput(String(effectiveDesossaCarcassWeight));
+                                  e.currentTarget.blur();
+                                }
+                              }}
+                              aria-label="Peso da Desossa em kg"
+                              className="w-10 text-right font-mono font-bold text-[11px] text-purple-200 bg-transparent focus:outline-none"
+                            />
+                            <span className="text-[10px] font-bold text-purple-300 ml-0.5">kg</span>
+                          </div>
+                        </div>
+
+                        {currentSelectedRow && currentSelectedCol && (
+                          <span className="hidden xl:inline text-[11px] text-slate-300 font-mono truncate max-w-[260px]">
+                            · {currentSelectedRow.storeName} / {currentSelectedCol.label}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {/* Filtro rápido por filial */}
+                        <div className="relative hidden sm:block">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            placeholder="Filtrar filial..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="bg-slate-800 border border-slate-700 rounded-lg pl-8 pr-2.5 py-1 text-[11px] text-slate-100 placeholder-slate-400 focus:outline-none focus:border-amber-400 w-32"
+                          />
+                        </div>
+
+                        {/* Modo de Visualização: Ajuste Total (Sem Rolagem) vs 100% + Zoom */}
+                        <div className="flex items-center gap-0.5 p-0.5 bg-slate-800 rounded-lg border border-slate-700">
+                          <button
+                            type="button"
+                            onClick={() => setFullscreenViewMode('fit')}
+                            className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                              fullscreenViewMode === 'fit'
+                                ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                            title="Ajustar toda a planilha automaticamente na tela sem barras de rolagem"
+                          >
+                            Ajustar Tudo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFullscreenViewMode('scroll');
+                              setManualZoom(1);
+                            }}
+                            className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                              fullscreenViewMode === 'scroll' && manualZoom === 1
+                                ? 'bg-slate-600 text-white font-bold shadow-xs'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                            title="Exibir em tamanho real 100% com rolagem"
+                          >
+                            100%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustZoom(-0.05)}
+                            className="p-1 text-slate-300 hover:text-white hover:bg-slate-700 rounded cursor-pointer"
+                            title="Diminuir zoom"
+                          >
+                            <ZoomOut className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-1 font-mono tabular-nums text-[10.5px] text-amber-300 font-bold min-w-[36px] text-center">
+                            {Math.round(effectiveScale * 100)}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustZoom(0.05)}
+                            className="p-1 text-slate-300 hover:text-white hover:bg-slate-700 rounded cursor-pointer"
+                            title="Aumentar zoom"
+                          >
+                            <ZoomIn className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Ações operacionais rápidas na Tela Cheia */}
+                        <button
+                          type="button"
+                          onClick={() => setIsFormulaProtected((prev) => !prev)}
+                          className={`p-1.5 rounded-lg border text-xs transition cursor-pointer ${
+                            isFormulaProtected
+                              ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 hover:bg-amber-500/30'
+                              : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                          }`}
+                          title={isFormulaProtected ? 'Fórmulas Protegidas (clique para liberar)' : 'Todas Editáveis (clique para proteger)'}
+                        >
+                          {isFormulaProtected ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsSalesImportModalOpen(true)}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                          title="Importar Relatório de Vendas"
+                        >
+                          <FileUp className="w-3.5 h-3.5" />
+                          <span className="hidden lg:inline">Importar Vendas</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleApplySuggestionsToOrder}
+                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-indigo-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                          title="Copiar Sugestões para a coluna Pedido"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span className="hidden xl:inline">Sugestão → Pedido</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsSaveModalOpen(true)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                          title="Salvar Versão da Planilha"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>Salvar</span>
+                        </button>
+
+                        {onOpenPurchaseOrder && (
+                          <button
+                            type="button"
+                            onClick={onOpenPurchaseOrder}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                            title="Gerar Pedido de Compra"
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5" />
+                            <span className="hidden md:inline">Pedido</span>
+                          </button>
+                        )}
+
+                        {onExportXLSX && (
+                          <button
+                            type="button"
+                            onClick={onExportXLSX}
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 transition cursor-pointer"
+                            title="Exportar Excel (.XLSX)"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setIsPdfModalOpen(true)}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-indigo-300 transition cursor-pointer"
+                          title="Imprimir / Gerar PDF"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsFullscreen(false)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ml-1"
+                          title="Sair da Tela Cheia (Esc)"
+                        >
+                          <Minimize2 className="w-3.5 h-3.5" />
+                          <span>Sair (Esc)</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Área Central da Matriz em Tela Cheia */}
+                    <div
+                      ref={tableContainerRef}
+                      tabIndex={0}
+                      onKeyDown={handleTableKeyDown}
+                      className="flex-1 min-h-0 flex flex-col outline-none bg-slate-100/70 dark:bg-slate-950/80"
+                    >
+                      <div
+                        ref={fullscreenViewportRef}
+                        className={`flex-1 min-h-0 relative outline-none ${
+                          isCompactFit
+                            ? 'overflow-hidden flex items-center justify-center p-2'
+                            : 'overflow-auto p-2 erp-scrollbar'
+                        }`}
+                      >
+                        {isCompactFit ? (
+                          <div
+                            style={{
+                              width:
+                                tableNaturalSize.w > 0
+                                  ? Math.floor(tableNaturalSize.w * fitScale)
+                                  : undefined,
+                              height:
+                                tableNaturalSize.h > 0
+                                  ? Math.floor(tableNaturalSize.h * fitScale)
+                                  : undefined,
+                              position: 'relative',
+                              flexShrink: 0,
+                            }}
+                            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg overflow-hidden"
+                          >
+                            <div
+                              style={{
+                                width: tableNaturalSize.w > 0 ? tableNaturalSize.w : 'max-content',
+                                transform: `scale(${fitScale})`,
+                                transformOrigin: 'top left',
+                              }}
+                            >
+                              {matrixTable}
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            style={
+                              manualZoom !== 1
+                                ? {
+                                    width:
+                                      tableNaturalSize.w > 0
+                                        ? Math.ceil(tableNaturalSize.w * manualZoom)
+                                        : undefined,
+                                    height:
+                                      tableNaturalSize.h > 0
+                                        ? Math.ceil(tableNaturalSize.h * manualZoom)
+                                        : undefined,
+                                  }
+                                : undefined
+                            }
+                            className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 shadow-md"
+                          >
+                            <div
+                              style={
+                                manualZoom !== 1
+                                  ? {
+                                      width: tableNaturalSize.w > 0 ? tableNaturalSize.w : 'max-content',
+                                      transform: `scale(${manualZoom})`,
+                                      transformOrigin: 'top left',
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {matrixTable}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Rodapé Compacto de Atalhos e Totais em Tempo Real */}
+                    <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 shrink-0">
+                      <div className="flex items-center gap-2">
+                        <Info className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                        <span>
+                          <strong>Navegação Excel:</strong> Setas / Tab / Enter movem · Digite números para editar · <strong>Esc</strong> sai da Tela Cheia
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                        <span>
+                          Pedido: <strong>{totals.pedidoFinal}</strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Peso Real: <strong>{footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg</strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                          Total Geral: {formatCurrencyBRL(footerMetrics.totalGeralR$)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>,
+                document.body
+              )
+            : null;
+
+        return (
+          <>
+            {!isFullscreen ? (
+              <div
+                ref={tableContainerRef}
+                tabIndex={0}
+                onKeyDown={handleTableKeyDown}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              >
+                <div className="overflow-auto max-h-[72vh] relative outline-none erp-scrollbar">
+                  {matrixTable}
+                </div>
+              </div>
+            ) : (
+              <div className="bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-10 text-center space-y-3">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Planilha aberta em modo Tela Cheia
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen(false)}
+                  className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>Voltar à Visualização Padrão</span>
+                </button>
+              </div>
+            )}
+            {fullscreenPortal}
+          </>
+        );
+      })()}
 
       {/* Sheet Footnote & Instructions */}
       <div className="bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 shadow-sm">
@@ -1710,7 +2254,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
           selectCell(rowIdx, colIdx, true);
         }}
         title={computedTitle}
-        className={`px-2 py-1.5 text-center border-r border-slate-200 dark:border-slate-800/70 cursor-cell transition-all select-none relative ${cellBg} ${extraClass}`}
+        className={`${isCompactFit ? 'px-1 py-0.5' : 'px-2 py-1.5'} text-center border-r border-slate-200 dark:border-slate-800/70 cursor-cell transition-all select-none relative ${cellBg} ${extraClass}`}
       >
         {isCellInEditMode ? (
           <div className="flex items-center justify-center">
@@ -1734,7 +2278,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                 }
               }}
               onKeyDown={handleInputKeyDown}
-              className="w-16 bg-white dark:bg-slate-900 text-slate-950 dark:text-white border-2 border-emerald-500 text-center font-mono py-0.5 rounded shadow-lg focus:outline-none text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              className={`${isCompactFit ? 'w-11 py-0 text-[10.5px]' : 'w-16 py-0.5 text-xs'} bg-white dark:bg-slate-900 text-slate-950 dark:text-white border-2 border-emerald-500 text-center font-mono rounded shadow-lg focus:outline-none font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
             />
           </div>
         ) : (
