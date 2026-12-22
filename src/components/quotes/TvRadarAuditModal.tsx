@@ -148,12 +148,12 @@ export const TvRadarAuditModal: React.FC<TvRadarAuditModalProps> = ({
           </button>
         </div>
 
-        {/* Banner Informativo de Garantia de Veracidade */}
+        {/* Banner Informativo de Garantia de Procedência */}
         <div className="bg-emerald-900/90 text-white px-6 py-2.5 text-xs flex items-center justify-between gap-3 border-b border-emerald-800">
           <div className="flex items-center gap-2 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
             <span>
-              <strong>Garantia de Veracidade:</strong> Os preços anunciados em comerciais de TV aberta (Globo/Record/SBT) e encartes foram confrontados e <strong>refletidos de forma rigorosa na coluna de cada rede concorrente</strong> na tabela de cotação.
+              <strong>Consulta Ao Vivo nas Fontes Oficiais:</strong> Ofertas coletadas em tempo real diretamente das APIs e encartes das redes conectadas no RJ e refletidas na coluna da respectiva rede.
             </span>
           </div>
           <span className="text-[10px] font-mono font-bold bg-emerald-800/80 px-2 py-0.5 rounded text-emerald-200 whitespace-nowrap">
@@ -391,10 +391,23 @@ export const TvRadarAuditModal: React.FC<TvRadarAuditModalProps> = ({
                           </td>
 
                           <td className="py-2.5 px-3 text-center">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800">
-                              <Check className="w-3 h-3 text-emerald-600" />
-                              <span>Idêntico</span>
-                            </span>
+                            <div className="flex items-center justify-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800">
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span>Idêntico</span>
+                              </span>
+                              {promo.sourceUrl && (
+                                <a
+                                  href={promo.sourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="p-1 rounded bg-slate-100 hover:bg-emerald-100 dark:bg-slate-800 dark:hover:bg-emerald-950 text-slate-600 hover:text-emerald-700 dark:text-slate-300 transition"
+                                  title="Conferir no site oficial"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );

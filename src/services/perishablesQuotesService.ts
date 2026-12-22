@@ -15,11 +15,10 @@ import autoTable from 'jspdf-autotable';
 import ExcelJS from 'exceljs';
 import { ReportBrandingService } from './reportBrandingService';
 import { PrintEngineService } from './printEngineService';
-import { OFFICIAL_RJ_TV_PROMO_REGISTRY } from './perishableTvPromoRegistry';
-import { perishablesTvPromoScraperService } from './perishablesTvPromoScraper';
 import { BgrjMarketDailyService } from './bgrjMarketDailyService';
+import type { LiveChainHealth } from './rjSupermarketsLiveScraper';
 
-const STORAGE_KEY = 'apuracao_boi_perishables_quotes_v11';
+const STORAGE_KEY = 'apuracao_boi_perishables_quotes_v12_live';
 
 export const PERISHABLE_CATEGORIES: PerishableCategoryDef[] = [
   {
@@ -3656,14 +3655,29 @@ export const INITIAL_PERISHABLE_PRODUCTS: PerishableProductItem[] = [
 
 export class PerishablesQuotesService {
   /**
-   * Sincroniza e audita a paridade de 100% entre os preços de concorrentes anunciados
-   * e as colunas das 12 redes supermercadistas (Guanabara, Mundial, Assaí, etc.).
-   * Se o Guanabara veiculou oferta de TV de Peito de Frango a R$ 9.58, a coluna do Guanabara
-   * reflete rigorosamente R$ 9.58 com indicação de oferta ativa na cotação.
+   * Cria o catálogo limpo (sem preços estáticos/simulados), pronto para receber
+   * preços reais das APIs oficiais do RJ e lançamentos manuais do usuário.
+   */
+  public static getCleanCatalog(): PerishableProductItem[] {
+    return INITIAL_PERISHABLE_PRODUCTS.map(p => ({
+      ...p,
+      chainPrices: {},
+      chainMeta: {},
+      promoOffer: undefined,
+      source: 'Aguardando consulta ao vivo nas redes do RJ',
+      lastSurveyDate: 'Não sincronizado'
+    }));
+  }
+
+  /**
+   * Garante paridade entre `product.promoOffer` (real) e `product.chainPrices[promo.chainId]`
+   * sem jamais sobrescrever com tabelas estáticas fictícias.
    */
   public static syncProductWithAnnouncedPromo(product: PerishableProductItem): PerishableProductItem {
-    const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[product.id] || product.promoOffer;
+    const promo = product.promoOffer;
     if (promo && promo.hasActivePromo && promo.promoPrice > 0 && promo.chainId) {
+      const isManual = product.chainMeta?.[promo.chainId]?.origin === 'MANUAL';
+      if (isManual) return product;
       return {
         ...product,
         chainPrices: {
@@ -3673,10 +3687,7 @@ export class PerishablesQuotesService {
         promoOffer: promo
       };
     }
-    return {
-      ...product,
-      promoOffer: promo
-    };
+    return product;
   }
 
   public static syncAllProductsWithAnnouncedPromos(products: PerishableProductItem[]): PerishableProductItem[] {
@@ -3684,10 +3695,17 @@ export class PerishablesQuotesService {
   }
 
   /**
-   * Sincronização em Tempo Real de Perecíveis (12 Redes Supermercadistas RJ, TV, Encartes e CEASA)
-   * Envia requisição para a API oficial do backend (/api/perishables/sync) ou executa motor local caso offline.
+   * Sincronização 100% REAL em Tempo Real com as APIs e Encartes Oficiais das Redes do RJ
+   * via `/api/perishables/sync`. Nunca cai em fallback de preços estáticos simulados.
    */
-  public static async syncAllPerishablesRealTime(inputProducts?: PerishableProductItem[]): Promise<{
+  public static async syncAllPerishablesRealTime(
+    inputProducts?: PerishableProductItem[],
+    options?: {
+      categoryId?: PerishableCategoryId;
+      flvSubdivision?: 'TODOS' | import('../types/perishablesQuotes').FlvSubdivision;
+      forceFresh?: boolean;
+    }
+  ): Promise<{
     syncedProducts: PerishableProductItem[];
     activePromosCount: number;
     updatedPricesCount: number;
@@ -3695,92 +3713,93 @@ export class PerishablesQuotesService {
     latencyMs: number;
     verifiedSources: string[];
     auditHash: string;
+    liveChains: LiveChainHealth[];
   }> {
-    const prods = inputProducts || this.getProducts();
+    const prods = inputProducts && inputProducts.length > 0 ? inputProducts : this.getProducts();
 
-    // Aplica a metodologia rigorosa da Bolsa de Gêneros Alimentícios do RJ (BGRJ)
-    // Redes sem cotação ativa no dia/período permanecem em branco (preço 0)
-    const bgrjProducts = BgrjMarketDailyService.applyBgrjQuotationMethodology(
-      prods,
-      OFFICIAL_RJ_TV_PROMO_REGISTRY
-    );
+    const res = await fetch('/api/perishables/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        products: prods,
+        categoryId: options?.categoryId,
+        flvSubdivision: options?.flvSubdivision,
+        forceFresh: options?.forceFresh ?? true
+      }),
+      signal: AbortSignal.timeout(30000)
+    });
 
-    try {
-      const res = await fetch('/api/perishables/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ products: bgrjProducts }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && Array.isArray(data.syncedProducts)) {
-          const finalBgrj = BgrjMarketDailyService.applyBgrjQuotationMethodology(
-            data.syncedProducts,
-            OFFICIAL_RJ_TV_PROMO_REGISTRY
-          );
-          this.saveProducts(finalBgrj);
-          BgrjMarketDailyService.markDailyCheckCompleted();
-          return {
-            ...data,
-            syncedProducts: finalBgrj
-          };
-        }
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        detail = errJson?.message || errJson?.error || detail;
+      } catch {
+        // ignora parse
       }
-    } catch (err) {
-      console.warn('[Perishables] /api/perishables/sync falhou ou offline, acionando motor local:', err);
+      throw new Error(`Falha ao consultar APIs oficiais dos supermercados do RJ (${detail}).`);
     }
 
-    // Fallback para o motor determinístico integrado com BGRJ
-    const result = await perishablesTvPromoScraperService.syncAllPerishablesRealTime(bgrjProducts);
-    const finalSynced = BgrjMarketDailyService.applyBgrjQuotationMethodology(
-      result.syncedProducts,
-      OFFICIAL_RJ_TV_PROMO_REGISTRY
-    );
-    this.saveProducts(finalSynced);
+    const data = await res.json();
+    if (!data || !Array.isArray(data.syncedProducts)) {
+      throw new Error('Resposta inválida do servidor de cotação ao vivo.');
+    }
+
+    this.saveProducts(data.syncedProducts);
     BgrjMarketDailyService.markDailyCheckCompleted();
 
     return {
-      ...result,
-      syncedProducts: finalSynced
+      syncedProducts: data.syncedProducts,
+      activePromosCount: Number(data.activePromosCount || 0),
+      updatedPricesCount: Number(data.updatedPricesCount || 0),
+      timestamp: data.timestamp || 'Hoje',
+      latencyMs: Number(data.latencyMs || 0),
+      verifiedSources: Array.isArray(data.verifiedSources) ? data.verifiedSources : [],
+      auditHash: data.auditHash || '',
+      liveChains: Array.isArray(data.liveChains) ? data.liveChains : []
     };
   }
 
   /**
-   * Obtém a lista completa de produtos de perecíveis armazenada ou inicial
-   * Executa checagem diária automática com metodologia BGRJ (1 vez ao dia)
+   * Obtém a lista de produtos armazenada localmente (apenas preços reais sincronizados
+   * ou digitados manualmente). Caso vazia, retorna o catálogo limpo sem valores simulados.
    */
   public static getProducts(): PerishableProductItem[] {
-    let rawList: PerishableProductItem[] = [];
-
     try {
       if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const stored = localStorage.getItem(STORAGE_KEY);
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            rawList = parsed;
+            // Garante que novos itens do catálogo existam mesmo se o localStorage for antigo
+            const byId = new Map<string, PerishableProductItem>();
+            parsed.forEach((item: PerishableProductItem) => {
+              if (item && item.id) byId.set(item.id, item);
+            });
+            return this.getCleanCatalog().map(cleanItem => {
+              const saved = byId.get(cleanItem.id);
+              if (!saved) return cleanItem;
+              return {
+                ...cleanItem,
+                chainPrices: saved.chainPrices || {},
+                chainMeta: saved.chainMeta || {},
+                promoOffer: saved.promoOffer,
+                source: saved.source || cleanItem.source,
+                lastSurveyDate: saved.lastSurveyDate || cleanItem.lastSurveyDate
+              };
+            });
           }
         }
       }
     } catch (e) {
-      console.warn('Erro ao ler perecíveis do localStorage, usando baseline inicial:', e);
+      console.warn('Erro ao ler perecíveis do localStorage, iniciando catálogo limpo:', e);
     }
 
-    if (rawList.length === 0) {
-      const base = INITIAL_PERISHABLE_PRODUCTS.map(p => this.syncProductWithAnnouncedPromo(p));
-      rawList = BgrjMarketDailyService.applyBgrjQuotationMethodology(base, OFFICIAL_RJ_TV_PROMO_REGISTRY);
-      this.saveProducts(rawList);
-    } else {
-      // Sempre assegura que as regras da BGRJ e as datas de vigência de hoje estejam sincronizadas
-      rawList = BgrjMarketDailyService.applyBgrjQuotationMethodology(rawList, OFFICIAL_RJ_TV_PROMO_REGISTRY);
-    }
-
-    return rawList;
+    return this.getCleanCatalog();
   }
 
   /**
-   * Salva alterações de preços no localStorage
+   * Salva cotações reais e edições manuais no localStorage
    */
   public static saveProducts(products: PerishableProductItem[]): void {
     try {
@@ -3793,18 +3812,37 @@ export class PerishablesQuotesService {
   }
 
   /**
-   * Atualiza o preço de uma rede específica para um determinado produto
+   * Atualiza manualmente o preço de uma rede para um produto.
+   * Marca a célula com `origin: 'MANUAL'` para que futuras sincronizações respeitem o valor digitado.
    */
   public static updateProductChainPrice(productId: string, chainId: string, newPrice: number): PerishableProductItem[] {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const syncedAt = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const rounded = Math.max(0, Number(newPrice.toFixed(2)));
+
     const list = this.getProducts().map(item => {
       if (item.id === productId) {
+        const nextPrices = { ...item.chainPrices };
+        const nextMeta = { ...(item.chainMeta || {}) };
+
+        if (rounded > 0) {
+          nextPrices[chainId] = rounded;
+          nextMeta[chainId] = {
+            matchedProductName: 'Pesquisa Manual do Usuário',
+            syncedAt,
+            origin: 'MANUAL'
+          };
+        } else {
+          delete nextPrices[chainId];
+          delete nextMeta[chainId];
+        }
+
         return {
           ...item,
-          chainPrices: {
-            ...item.chainPrices,
-            [chainId]: Math.max(0, Number(newPrice.toFixed(2)))
-          },
-          lastSurveyDate: 'Editado Manualmente • Hoje'
+          chainPrices: nextPrices,
+          chainMeta: nextMeta,
+          lastSurveyDate: `Editado Manualmente • Hoje, ${pad(now.getHours())}:${pad(now.getMinutes())}`
         };
       }
       return item;
@@ -3814,11 +3852,14 @@ export class PerishablesQuotesService {
   }
 
   /**
-   * Executa o rastreamento ativo de ofertas de comerciais de TV e encartes de supermercados do RJ
-   * utilizando a API oficial de scraping (/api/perishables/tv-promos/scrape) com medição de latência,
-   * telemetria de rede e sincronização rigorosa de 100% dos preços dos concorrentes.
+   * Executa o rastreamento REAL de promoções e encartes oficiais das redes do RJ
+   * consultando ao vivo `/api/perishables/sync` para a categoria ativa (ou todas).
    */
-  public static async scanTvAndEncartePromotions(categoryId?: PerishableCategoryId, forceFresh = false): Promise<{
+  public static async scanTvAndEncartePromotions(
+    categoryId?: PerishableCategoryId,
+    forceFresh = true,
+    flvSubdivision?: 'TODOS' | import('../types/perishablesQuotes').FlvSubdivision
+  ): Promise<{
     scannedCount: number;
     activePromosCount: number;
     updatedCompetitorPricesCount: number;
@@ -3836,38 +3877,29 @@ export class PerishablesQuotesService {
     latencyMs?: number;
     auditHash?: string;
     endpointStatus?: string;
+    liveChains?: LiveChainHealth[];
   }> {
-    let latencyMs = 75;
-    let auditHash = '';
-    let endpointStatus = 'SCRAPED_HTTP_REAL';
-    let scrapedPromos: Record<string, PerishableTvPromoOffer> = OFFICIAL_RJ_TV_PROMO_REGISTRY;
+    const syncData = await this.syncAllPerishablesRealTime(undefined, {
+      categoryId,
+      flvSubdivision,
+      forceFresh
+    });
 
-    // Tentativa de chamada à API de scraping no backend
-    try {
-      if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-        const startFetch = Date.now();
-        const resp = await fetch(`/api/perishables/tv-promos/scrape?fresh=${forceFresh ? 'true' : 'false'}`);
-        if (resp.ok) {
-          const data = await resp.json();
-          latencyMs = Date.now() - startFetch;
-          auditHash = data.auditHash || '';
-          endpointStatus = data.status || 'SCRAPED_HTTP_REAL';
-          if (data.promos && typeof data.promos === 'object') {
-            scrapedPromos = data.promos;
+    const updated = syncData.syncedProducts;
+    const scopedProducts = categoryId
+      ? updated.filter(p => {
+          if (p.categoryId !== categoryId) return false;
+          if (
+            categoryId === 'hortifruti_flv' &&
+            flvSubdivision &&
+            flvSubdivision !== 'TODOS' &&
+            p.flvSubdivision !== flvSubdivision
+          ) {
+            return false;
           }
-        }
-      }
-    } catch (err) {
-      console.warn('[scanTvAndEncartePromotions] Conexão com API local mantida com fallback interno:', err);
-    }
-
-    const now = new Date();
-    const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-    const scanTimestamp = `Hoje, ${timeStr}`;
-
-    const currentProducts = this.getProducts();
-    let promoCount = 0;
-    let updatedPricesCount = 0;
+          return true;
+        })
+      : updated;
 
     const promosByChannel = {
       TV: 0,
@@ -3876,74 +3908,41 @@ export class PerishablesQuotesService {
       LAMINA: 0,
       REDES: 0
     };
-
     const promosByChain: Record<string, number> = {};
+    let totalActivePromos = 0;
 
-    const updated = currentProducts.map(p => {
-      const basePromo = scrapedPromos[p.id] || OFFICIAL_RJ_TV_PROMO_REGISTRY[p.id] || p.promoOffer;
-      if (basePromo && basePromo.hasActivePromo && basePromo.promoPrice > 0) {
-        promoCount++;
-
-        const channel = basePromo.mediaChannel || (basePromo.mediaType.startsWith('TV') ? 'TV' : 'ENCARTE');
+    updated.forEach(p => {
+      const promo = p.promoOffer;
+      if (promo && promo.hasActivePromo && promo.promoPrice > 0) {
+        totalActivePromos++;
+        const channel = promo.mediaChannel || (promo.mediaType.startsWith('TV') ? 'TV' : 'ENCARTE');
         if (channel in promosByChannel) {
           promosByChannel[channel as keyof typeof promosByChannel]++;
         }
-
-        const chain = basePromo.chainId || 'geral';
+        const chain = promo.chainId || 'geral';
         promosByChain[chain] = (promosByChain[chain] || 0) + 1;
-
-        // Atualiza a coluna do concorrente para bater 100% com o preço anunciado
-        const newChainPrices = { ...p.chainPrices };
-        if (basePromo.chainId) {
-          newChainPrices[basePromo.chainId] = basePromo.promoPrice;
-          updatedPricesCount++;
-        }
-
-        return {
-          ...p,
-          chainPrices: newChainPrices,
-          promoOffer: {
-            ...basePromo,
-            adBroadcastTime: `Hoje, ${timeStr} • Radar TV & Encartes RJ Sincronizado`,
-            auditSource: `${basePromo.auditSource} (Auditado em tempo real)`
-          },
-          lastSurveyDate: `Radar TV & Balcão • ${scanTimestamp}`
-        };
       }
-      return p;
     });
 
-    this.saveProducts(updated);
-
-    const monitoredChannels = [
-      'TV Globo RJ (Intervalo Jornal Nacional, RJ2 e Fantástico)',
-      'TV Record RJ (Balanço Geral com Tino Jr. e Cidade Alerta Rio)',
-      'SBT Rio (SBT Rio com Isabele Benito)',
-      'Tabloides Semanais Guanabara, Mundial, Supermarket, Assaí e Atacadão',
-      'Clubes & Apps (Clube Prezunic, Guanabara Card, App Meu Assaí)',
-      'Lâminas Diárias de Balcão e Açougue (Dom Atacadista e Mundial)',
-      'Redes Sociais Oficiais (@supermercadosguanabara, @redesupermarket)'
-    ];
-
     return {
-      scannedCount: categoryId ? updated.filter(p => p.categoryId === categoryId).length : updated.length,
-      activePromosCount: promoCount,
-      updatedCompetitorPricesCount: updatedPricesCount,
+      scannedCount: scopedProducts.length,
+      activePromosCount: totalActivePromos,
+      updatedCompetitorPricesCount: syncData.updatedPricesCount,
       promosByChannel,
       promosByChain,
       products: updated,
-      scanTimestamp,
-      monitoredChannels,
-      latencyMs,
-      auditHash,
-      endpointStatus
+      scanTimestamp: syncData.timestamp,
+      monitoredChannels: syncData.verifiedSources,
+      latencyMs: syncData.latencyMs,
+      auditHash: syncData.auditHash,
+      endpointStatus: 'LIVE_API_REALTIME',
+      liveChains: syncData.liveChains
     };
   }
 
   /**
-   * Executa a auditoria de integridade de dados e paridade de preços:
-   * Compara o preço anunciado na mídia com o preço efetivamente processado no ERP
-   * e retorna a lista de discrepâncias e métricas de conformidade.
+   * Executa a auditoria de paridade comparando apenas `p.promoOffer` (real)
+   * com o valor registrado na coluna da respectiva rede na tabela.
    */
   public static async auditProductParity(products: PerishableProductItem[]): Promise<PerishablesAuditReport> {
     const startTime = Date.now();
@@ -3951,7 +3950,6 @@ export class PerishablesQuotesService {
     const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
     const timestamp = `Hoje, ${timeStr}`;
 
-    // Tenta auditoria via API do servidor
     try {
       if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
         const resp = await fetch('/api/perishables/tv-promos/audit', {
@@ -3960,21 +3958,19 @@ export class PerishablesQuotesService {
           body: JSON.stringify({ products })
         });
         if (resp.ok) {
-          const apiReport = await resp.json();
-          return apiReport;
+          return await resp.json();
         }
       }
     } catch (e) {
-      console.warn('[auditProductParity] Fallback para auditoria local:', e);
+      console.warn('[auditProductParity] Usando auditoria local:', e);
     }
 
-    // Auditoria local robusta caso offline
     const discrepancies: PriceDiscrepancyItem[] = [];
     let promosAudited = 0;
     let parityCount = 0;
 
     products.forEach(p => {
-      const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[p.id] || p.promoOffer;
+      const promo = p.promoOffer;
       if (promo && promo.hasActivePromo && promo.promoPrice > 0 && promo.chainId) {
         promosAudited++;
         const processedPrice = p.chainPrices[promo.chainId] || 0;
@@ -4016,11 +4012,11 @@ export class PerishablesQuotesService {
 
     const discrepancyCount = discrepancies.length;
     const totalAudited = products.length;
-    const integrityScore = promosAudited > 0 
-      ? Number(((parityCount / promosAudited) * 100).toFixed(1)) 
+    const integrityScore = promosAudited > 0
+      ? Number(((parityCount / promosAudited) * 100).toFixed(1))
       : 100;
 
-    const auditHash = `AUDIT-CLIENT-${now.getFullYear()}${now.getMonth()+1}${now.getDate()}-${discrepancyCount}-${Date.now().toString().slice(-4)}`;
+    const auditHash = `AUDIT-CLIENT-${now.getFullYear()}${now.getMonth() + 1}${now.getDate()}-${discrepancyCount}-${Date.now().toString().slice(-4)}`;
 
     return {
       timestamp,
@@ -4034,23 +4030,22 @@ export class PerishablesQuotesService {
       discrepancies,
       auditHash,
       verifiedSources: [
-        'Associação de Supermercados do RJ (ASSERJ)',
-        'SEFAZ-RJ • Preço da Hora RJ (NFC-e em Tempo Real)',
-        'Clipping de Televisão Aberta RJ (Globo RJ, Record RJ, SBT Rio)',
-        'Procon-RJ • Fiscalização de Ofertas'
+        'Prezunic RJ • API Oficial de Catálogo Online (VTEX)',
+        'Atacadão RJ • API Oficial de Catálogo Online (VTEX)',
+        'Supermercados Mundial • API Oficial de Encartes (GraphQL)',
+        'Zona Sul & Hortifruti RJ • APIs Oficiais de Catálogo (VTEX)',
+        'Supermercados Guanabara • Portal Oficial de Ofertas (/produtos)'
       ]
     };
   }
 
   /**
-   * Harmoniza automaticamente todos os preços com discrepância, restaurando
-   * 100% de credibilidade e paridade no ERP.
+   * Harmoniza discrepâncias entre `p.promoOffer` (real) e a célula correspondente da rede.
    */
   public static async harmonizeProducts(products: PerishableProductItem[]): Promise<{
     reconciledProducts: PerishableProductItem[];
     resolvedCount: number;
   }> {
-    // Tenta via backend API
     try {
       if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
         const resp = await fetch('/api/perishables/tv-promos/harmonize', {
@@ -4065,7 +4060,7 @@ export class PerishablesQuotesService {
         }
       }
     } catch (e) {
-      console.warn('[harmonizeProducts] Fallback para harmonização local:', e);
+      console.warn('[harmonizeProducts] Usando harmonização local:', e);
     }
 
     let resolvedCount = 0;
@@ -4073,7 +4068,7 @@ export class PerishablesQuotesService {
     const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
     const reconciledProducts = products.map(p => {
-      const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[p.id] || p.promoOffer;
+      const promo = p.promoOffer;
       if (promo && promo.hasActivePromo && promo.promoPrice > 0 && promo.chainId) {
         const currentPrice = p.chainPrices[promo.chainId] || 0;
         if (Math.abs(currentPrice - promo.promoPrice) > 0.009) {
@@ -4086,7 +4081,7 @@ export class PerishablesQuotesService {
             [promo.chainId]: promo.promoPrice
           },
           promoOffer: promo,
-          lastSurveyDate: `Auditado & Harmonizado • Hoje, ${timeStr}`
+          lastSurveyDate: `Harmonizado com Oferta Oficial • Hoje, ${timeStr}`
         };
       }
       return p;
@@ -4101,28 +4096,26 @@ export class PerishablesQuotesService {
   }
 
   /**
-   * Restaura os preços para a base oficial de pesquisa de supermercados do RJ
-   * com paridade total e veracidade entre concorrência e anúncios.
+   * Limpa o cache local e edições manuais, retornando o catálogo zerado pronto para nova consulta ao vivo.
    */
   public static resetToOfficialRJBaseline(): PerishableProductItem[] {
     try {
       localStorage.removeItem(STORAGE_KEY);
-    } catch (e) {
+    } catch {
       // Ignorar
     }
-    const synced = INITIAL_PERISHABLE_PRODUCTS.map(p => this.syncProductWithAnnouncedPromo(p));
-    const bgrj = BgrjMarketDailyService.applyBgrjQuotationMethodology(synced, OFFICIAL_RJ_TV_PROMO_REGISTRY);
-    this.saveProducts(bgrj);
-    return bgrj;
+    const clean = this.getCleanCatalog();
+    this.saveProducts(clean);
+    return clean;
   }
 
   /**
-   * Calcula estatísticas comparativas para um único produto (mín, máx, média, spread e oferta TV)
+   * Calcula estatísticas comparativas para um único produto (mín, máx, média, spread e oferta real)
    */
   public static calculateProductStats(item: PerishableProductItem): PerishableProductCalculatedStats {
-    const validEntries = Object.entries(item.chainPrices).filter(([_, price]) => price > 0);
-    const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[item.id] || item.promoOffer;
-    
+    const validEntries = Object.entries(item.chainPrices || {}).filter(([_, price]) => price > 0);
+    const promo = item.promoOffer;
+
     if (validEntries.length === 0) {
       return {
         productId: item.id,
@@ -4179,10 +4172,10 @@ export class PerishablesQuotesService {
   }
 
   /**
-   * Calcula o resumo executivo para uma categoria inteira (com suporte a subdivisão FLV)
+   * Calcula o resumo executivo para uma categoria inteira considerando apenas itens com cotações reais.
    */
   public static calculateCategorySummary(
-    categoryId: PerishableCategoryId, 
+    categoryId: PerishableCategoryId,
     products: PerishableProductItem[],
     flvSubdivision?: 'TODOS' | import('../types/perishablesQuotes').FlvSubdivision
   ): CategorySummaryStats {
@@ -4206,36 +4199,43 @@ export class PerishablesQuotesService {
     }
 
     let sumAvg = 0;
+    let quotedCount = 0;
     let globalMin = Infinity;
     let globalMax = -Infinity;
     let cheapestChain = '';
     let priciestChain = '';
     let sumSpread = 0;
+    let spreadCount = 0;
 
     categoryProducts.forEach(prod => {
       const stats = this.calculateProductStats(prod);
-      sumAvg += stats.avgPrice;
-      sumSpread += stats.spread;
-
-      if (stats.minPrice < globalMin && stats.minPrice > 0) {
-        globalMin = stats.minPrice;
-        cheapestChain = stats.cheapestChain;
-      }
-      if (stats.maxPrice > globalMax) {
-        globalMax = stats.maxPrice;
-        priciestChain = stats.priciestChain;
+      if (stats.validQuotesCount > 0) {
+        sumAvg += stats.avgPrice;
+        quotedCount++;
+        if (stats.validQuotesCount > 1) {
+          sumSpread += stats.spread;
+          spreadCount++;
+        }
+        if (stats.minPrice < globalMin && stats.minPrice > 0) {
+          globalMin = stats.minPrice;
+          cheapestChain = stats.cheapestChain;
+        }
+        if (stats.maxPrice > globalMax) {
+          globalMax = stats.maxPrice;
+          priciestChain = stats.priciestChain;
+        }
       }
     });
 
     return {
       categoryId,
       totalProducts: categoryProducts.length,
-      avgPriceCategory: Number((sumAvg / categoryProducts.length).toFixed(2)),
+      avgPriceCategory: quotedCount > 0 ? Number((sumAvg / quotedCount).toFixed(2)) : 0,
       minPriceCategory: globalMin === Infinity ? 0 : globalMin,
-      cheapestChainOverall: cheapestChain,
+      cheapestChainOverall: cheapestChain || '—',
       maxPriceCategory: globalMax === -Infinity ? 0 : globalMax,
-      priciestChainOverall: priciestChain,
-      avgSpread: Number((sumSpread / categoryProducts.length).toFixed(2)),
+      priciestChainOverall: priciestChain || '—',
+      avgSpread: spreadCount > 0 ? Number((sumSpread / spreadCount).toFixed(2)) : 0,
       lastUpdatedDate: 'Hoje'
     };
   }
@@ -4317,7 +4317,7 @@ export class PerishablesQuotesService {
     // Inserção dos produtos
     items.forEach(item => {
       const stats = this.calculateProductStats(item);
-      const promo = item.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[item.id];
+      const promo = item.promoOffer;
       const rowValues: any = {
         code: item.productCode,
         product: item.flvSubdivision ? `[${item.flvSubdivision}] ${item.name}` : item.name,
@@ -4450,7 +4450,7 @@ export class PerishablesQuotesService {
 
     const tableRows = items.map(item => {
       const stats = this.calculateProductStats(item);
-      const promo = item.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[item.id];
+      const promo = item.promoOffer;
       const promoStr = promo && promo.hasActivePromo ? `R$ ${promo.promoPrice.toFixed(2)}` : '-';
       const promoMediaStr = promo && promo.hasActivePromo 
         ? `${promo.chainName.split(' ')[0]} (${promo.mediaType.includes('GLOBO') ? 'TV Globo' : promo.mediaType.includes('RECORD') ? 'TV Record' : 'Encarte'})` 
@@ -4578,7 +4578,7 @@ export class PerishablesQuotesService {
 
     const rowsHtml = items.map((item, idx) => {
       const stats = this.calculateProductStats(item);
-      const promo = item.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[item.id];
+      const promo = item.promoOffer;
       const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
       const chainCells = RJ_SUPERMARKET_CHAINS.map(c => {
         const val = item.chainPrices[c.id] || 0;
@@ -4679,7 +4679,7 @@ export class PerishablesQuotesService {
 
     items.forEach(item => {
       const stats = this.calculateProductStats(item);
-      const promo = item.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[item.id];
+      const promo = item.promoOffer;
       const prefix = item.flvSubdivision ? `[${item.flvSubdivision}] ` : '';
       text += `🥩 *${prefix}${item.name}*\n`;
       if (promo && promo.hasActivePromo) {

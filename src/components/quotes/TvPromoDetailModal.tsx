@@ -209,15 +209,15 @@ export const TvPromoDetailModal: React.FC<TvPromoDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Selo de Veracidade Institucional GAPP */}
+          {/* Selo de Procedência Real */}
           <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 flex items-center gap-3">
             <ShieldCheck className="w-6 h-6 text-emerald-600 shrink-0" />
             <div className="text-[11px]">
               <strong className="text-emerald-900 dark:text-emerald-200 block">
-                Auditoria de Veracidade Garantida • GAPP - PATRICK PESSOA
+                Consulta Direta em Fonte Oficial • GAPP - PATRICK PESSOA
               </strong>
               <span className="text-emerald-700 dark:text-emerald-400">
-                Dados rastreados automaticamente através de monitoramento de mídia de TV aberta, encartes oficiais e base SEFAZ-RJ / ASSERJ.
+                Oferta coletada ao vivo diretamente da API / encarte oficial da rede anunciante, sem valores simulados.
               </span>
             </div>
           </div>
@@ -225,17 +225,30 @@ export const TvPromoDetailModal: React.FC<TvPromoDetailModalProps> = ({
         </div>
 
         {/* Rodapé do Modal */}
-        <div className="p-4 bg-slate-100 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
+        <div className="p-4 bg-slate-100 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[10px] font-mono text-slate-500">
-            Autenticação: GAPP-TV-AUDIT-{product.id.toUpperCase()}
+            Registro: GAPP-LIVE-{product.id.toUpperCase()}
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-[#113829] hover:bg-[#1b523c] text-white font-bold text-xs transition cursor-pointer"
-          >
-            Entendido / Fechar
-          </button>
+          <div className="flex items-center gap-2">
+            {promo.sourceUrl && (
+              <a
+                href={promo.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Conferir no Site Oficial</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-[#113829] hover:bg-[#1b523c] text-white font-bold text-xs transition cursor-pointer"
+            >
+              Entendido / Fechar
+            </button>
+          </div>
         </div>
 
       </div>

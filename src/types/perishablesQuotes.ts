@@ -56,9 +56,18 @@ export interface PerishableTvPromoOffer {
   validity: string;              // Ex: '28/10 a 03/11/2026', 'Quarta e Quinta do Horti', 'Válido até Domingo'
   highlightTag: string;          // Ex: 'OFERTA TV GLOBO', 'CLUBE EXCLUSIVO', 'LÂMINA EXPRESS', 'REDE SOCIAL'
   adBroadcastTime?: string;      // Ex: 'Hoje, 20:45 • Intervalo Jornal Nacional', 'Post Instagram @supermercadosguanabara'
-  auditSource: string;           // Ex: 'Clipping TV aberta RJ / Tabloide Guanabara Card'
+  auditSource: string;           // Ex: 'API Oficial Prezunic / Encarte Mundial'
+  sourceUrl?: string;            // Link direto para conferência da oferta no site oficial da rede
   conditionNotes?: string;       // Ex: 'Preço exclusivo para clientes Clube com CPF cadastrado', 'Limite de 5kg por cliente'
   discountVsAvgPercent?: number; // Desconto % em relação à média das 12 redes
+}
+
+export interface PerishableChainPriceMeta {
+  matchedProductName: string;
+  sourceUrl?: string;
+  syncedAt: string;
+  origin: 'LIVE_API' | 'MANUAL';
+  listPrice?: number;
 }
 
 export interface PerishableProductItem {
@@ -71,11 +80,13 @@ export interface PerishableProductItem {
   standardPackKg: number;
   // Prices across 12 RJ supermarket chains (indexed by chain id)
   chainPrices: Record<string, number>;
+  // Metadados de origem real (API ao vivo vs edição manual) por rede
+  chainMeta?: Record<string, PerishableChainPriceMeta>;
   source: string;
   lastSurveyDate: string;
   // Subdivisão dinâmica do setor HORTFRUT / FLV (Frutas, Legumes, Ovos, Alho, Hortaliças)
   flvSubdivision?: FlvSubdivision;
-  // Rastreamento de Comercial de TV e Encartes de Oferta RJ
+  // Rastreamento de Ofertas Reais de Encartes, Clubes e E-commerce RJ
   promoOffer?: PerishableTvPromoOffer;
 }
 

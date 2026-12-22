@@ -310,26 +310,44 @@ class MarketDataSyncServiceImpl {
   }
 
   /**
-   * Sincroniza especificamente a base de perecíveis das 12 redes do RJ
+   * Sincroniza especificamente a base de perecíveis com as APIs e encartes oficiais do RJ
    */
-  public async syncPerishables(inputProducts?: PerishableProductItem[]): Promise<{
+  public async syncPerishables(
+    inputProducts?: PerishableProductItem[],
+    options?: {
+      categoryId?: import('../types/perishablesQuotes').PerishableCategoryId;
+      flvSubdivision?: 'TODOS' | import('../types/perishablesQuotes').FlvSubdivision;
+      forceFresh?: boolean;
+    }
+  ): Promise<{
     syncedProducts: PerishableProductItem[];
     activePromosCount: number;
+    updatedPricesCount: number;
+    liveChains: import('./rjSupermarketsLiveScraper').LiveChainHealth[];
     statusDetails: SyncStatusDetails;
   }> {
     const startTime = performance.now();
+    this.currentStatus = {
+      ...this.currentStatus,
+      status: 'syncing',
+      errorMessage: undefined
+    };
+    this.notifyListeners();
+
     try {
-      const res = await PerishablesQuotesService.syncAllPerishablesRealTime(inputProducts);
+      const res = await PerishablesQuotesService.syncAllPerishablesRealTime(inputProducts, options);
       const latencyMs = Math.round(performance.now() - startTime);
       const formatted = this.formatTimestamp(new Date());
 
       this.currentStatus = {
         ...this.currentStatus,
+        status: 'success',
         lastSyncTimestamp: Date.now(),
         lastSyncFormatted: formatted,
-        source: 'Pesquisa Oficial Varejo RJ • 12 Redes + TV Aberta + Encartes',
+        source: 'Consulta Ao Vivo • APIs & Encartes Oficiais das Redes RJ',
         latencyMs,
-        recordsCount: res.syncedProducts?.length || 0
+        recordsCount: res.updatedPricesCount || res.syncedProducts?.length || 0,
+        errorMessage: undefined
       };
 
       this.notifyListeners();
@@ -337,19 +355,20 @@ class MarketDataSyncServiceImpl {
       return {
         syncedProducts: res.syncedProducts,
         activePromosCount: res.activePromosCount,
+        updatedPricesCount: res.updatedPricesCount,
+        liveChains: res.liveChains,
         statusDetails: { ...this.currentStatus }
       };
     } catch (err: any) {
       console.error('[MarketDataSyncService] Erro ao sincronizar perecíveis:', err);
-      const local = PerishablesQuotesService.getProducts();
-      return {
-        syncedProducts: local,
-        activePromosCount: 0,
-        statusDetails: {
-          ...this.currentStatus,
-          errorMessage: err?.message
-        }
+      this.currentStatus = {
+        ...this.currentStatus,
+        status: 'error',
+        latencyMs: Math.round(performance.now() - startTime),
+        errorMessage: err?.message || 'Falha ao consultar APIs oficiais dos supermercados do RJ'
       };
+      this.notifyListeners();
+      throw err;
     }
   }
 }

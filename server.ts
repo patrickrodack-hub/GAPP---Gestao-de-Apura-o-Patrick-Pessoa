@@ -114,45 +114,66 @@ async function startServer() {
   // ENDPOINTS DE SCRAPING REAL & AUDITORIA DE OFERTAS TV / ENCARTES RJ
   // =========================================================================
 
-  // Endpoint de Scraping Verificável em Tempo Real das Ofertas de TV, Encartes, Apps e Redes Sociais do RJ
+  // Endpoint de Consulta Real em Tempo Real das Ofertas Publicadas nas Redes do RJ
   app.get('/api/perishables/tv-promos/scrape', async (req, res) => {
     try {
       const forceFresh = req.query.fresh === 'true';
-      const data = await perishablesTvPromoScraperService.scrapeTvPromosRealTime(forceFresh);
-      res.setHeader('Cache-Control', 'public, max-age=30');
+      const categoryId = typeof req.query.categoryId === 'string' && req.query.categoryId ? req.query.categoryId as any : undefined;
+      const flvSubdivision = typeof req.query.flvSubdivision === 'string' && req.query.flvSubdivision ? req.query.flvSubdivision as any : undefined;
+      const data = await perishablesTvPromoScraperService.scrapeTvPromosRealTime(forceFresh, {
+        categoryId,
+        flvSubdivision,
+      });
+      res.setHeader('Cache-Control', 'no-store');
       res.json(data);
     } catch (err: any) {
       console.error('[API /api/perishables/tv-promos/scrape] Erro:', err);
       res.status(500).json({
-        error: 'Erro ao executar scraping de ofertas de TV e Encartes RJ',
+        error: 'Erro ao consultar ofertas oficiais das redes do RJ',
         message: err?.message || 'Falha de comunicação'
       });
     }
   });
 
-  // Endpoint de Sincronização Integral das 12 Redes Supermercadistas RJ (Motor de Perecíveis)
+  // Endpoint de Sincronização Real em Tempo Real das Redes Supermercadistas RJ (Motor de Perecíveis)
   app.post('/api/perishables/sync', async (req, res) => {
     try {
-      const products = req.body?.products;
-      const data = await perishablesTvPromoScraperService.syncAllPerishablesRealTime(products);
+      const products = Array.isArray(req.body?.products) ? req.body.products : undefined;
+      const categoryId = typeof req.body?.categoryId === 'string' && req.body.categoryId ? req.body.categoryId : undefined;
+      const flvSubdivision = typeof req.body?.flvSubdivision === 'string' && req.body.flvSubdivision ? req.body.flvSubdivision : undefined;
+      const forceFresh = req.body?.forceFresh !== false;
+      const data = await perishablesTvPromoScraperService.syncAllPerishablesRealTime(products, {
+        categoryId,
+        flvSubdivision,
+        forceFresh,
+      });
+      res.setHeader('Cache-Control', 'no-store');
       res.json(data);
     } catch (err: any) {
       console.error('[API /api/perishables/sync] Erro:', err);
       res.status(500).json({
-        error: 'Erro ao executar sincronização de perecíveis com fontes do RJ',
+        error: 'Erro ao executar sincronização ao vivo de perecíveis com as redes do RJ',
         message: err?.message || 'Falha de comunicação'
       });
     }
   });
 
-  app.get('/api/perishables/sync', async (_req, res) => {
+  app.get('/api/perishables/sync', async (req, res) => {
     try {
-      const data = await perishablesTvPromoScraperService.syncAllPerishablesRealTime();
+      const categoryId = typeof req.query.categoryId === 'string' && req.query.categoryId ? req.query.categoryId as any : undefined;
+      const flvSubdivision = typeof req.query.flvSubdivision === 'string' && req.query.flvSubdivision ? req.query.flvSubdivision as any : undefined;
+      const forceFresh = req.query.fresh !== 'false';
+      const data = await perishablesTvPromoScraperService.syncAllPerishablesRealTime(undefined, {
+        categoryId,
+        flvSubdivision,
+        forceFresh,
+      });
+      res.setHeader('Cache-Control', 'no-store');
       res.json(data);
     } catch (err: any) {
       console.error('[API /api/perishables/sync] Erro:', err);
       res.status(500).json({
-        error: 'Erro ao executar sincronização de perecíveis com fontes do RJ',
+        error: 'Erro ao executar sincronização ao vivo de perecíveis com as redes do RJ',
         message: err?.message || 'Falha de comunicação'
       });
     }

@@ -1,54 +1,57 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { 
-  PerishableCategoryId, 
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import {
+  PerishableCategoryId,
   PerishableProductItem,
   PerishableTvPromoOffer,
   FlvSubdivision,
   PriceDiscrepancyItem,
   PerishablesAuditReport
 } from '../../types/perishablesQuotes';
-import { 
-  PERISHABLE_CATEGORIES, 
-  RJ_SUPERMARKET_CHAINS, 
-  PerishablesQuotesService 
+import {
+  PERISHABLE_CATEGORIES,
+  RJ_SUPERMARKET_CHAINS,
+  PerishablesQuotesService
 } from '../../services/perishablesQuotesService';
-import { OFFICIAL_RJ_TV_PROMO_REGISTRY } from '../../services/perishableTvPromoRegistry';
+import type { LiveChainHealth } from '../../services/rjSupermarketsLiveScraper';
 import { TvPromoDetailModal } from './TvPromoDetailModal';
 import { PriceHistoryModal } from './PriceHistoryModal';
 import { TvRadarAuditModal, TvRadarScanTelemetry } from './TvRadarAuditModal';
 import { DiscrepancyAuditModal } from './DiscrepancyAuditModal';
-import { 
-  Search, 
-  RotateCcw, 
-  RefreshCw, 
-  FileDown, 
-  Printer, 
-  FileSpreadsheet, 
-  MessageCircle, 
-  CheckCircle2, 
-  Store, 
-  ShieldCheck, 
+import {
+  Search,
+  RotateCcw,
+  RefreshCw,
+  FileDown,
+  Printer,
+  FileSpreadsheet,
+  MessageCircle,
+  CheckCircle2,
+  Store,
+  ShieldCheck,
   ShieldAlert,
   AlertTriangle,
   Wrench,
-  Edit3, 
-  Check, 
-  X, 
+  Edit3,
+  Check,
+  X,
   Layers,
   Flame,
-  Award,
   Sparkles,
   Tv,
   Radio,
   Tag,
-  TrendingDown,
   Pin,
   History,
-  Clock
+  Clock,
+  ExternalLink,
+  Wifi,
+  PenLine
 } from 'lucide-react';
 import { MarketDataSyncService } from '../../services/marketDataSyncService';
 import { BgrjMarketDailyService } from '../../services/bgrjMarketDailyService';
 import { CepeaProvenanceBadge } from './CepeaProvenanceBadge';
+
+const LIVE_API_CHAIN_IDS = new Set(['guanabara', 'mundial', 'prezunic', 'atacadao', 'zona_sul', 'hortifruti']);
 
 interface PerishablesQuotesViewProps {
   showToast?: (message: string) => void;
@@ -76,24 +79,18 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
   const [isScanningTv, setIsScanningTv] = useState(false);
   const [promoChannelFilter, setPromoChannelFilter] = useState<'ALL' | 'TV' | 'ENCARTE' | 'CLUBE' | 'LAMINA' | 'REDES'>('ALL');
   const [quoteAvailabilityFilter, setQuoteAvailabilityFilter] = useState<'ALL' | 'WITH_QUOTES' | 'ONLY_TV_PROMO'>('ALL');
+  const [liveChains, setLiveChains] = useState<LiveChainHealth[]>([]);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  // Metadados Dinâmicos do Boletim da Bolsa de Gêneros Alimentícios do RJ (BGRJ)
-  const bulletinMeta = useMemo(() => BgrjMarketDailyService.getBulletinMeta(), []);
-
-  // Checagem Diária Automática (1 vez ao dia na abertura)
+  const productsRef = useRef<PerishableProductItem[]>(products);
   useEffect(() => {
-    if (BgrjMarketDailyService.shouldRunDailyCheck()) {
-      const checkResult = BgrjMarketDailyService.performDailyMarketCheck(
-        products,
-        OFFICIAL_RJ_TV_PROMO_REGISTRY,
-        false
-      );
-      if (checkResult.wasUpdated) {
-        setProducts(checkResult.products);
-        PerishablesQuotesService.saveProducts(checkResult.products);
-      }
-    }
-  }, []);
+    productsRef.current = products;
+  }, [products]);
+
+  const syncedScopesRef = useRef<Set<string>>(new Set());
+
+  // Metadados Dinâmicos do Boletim do Varejo RJ
+  const bulletinMeta = useMemo(() => BgrjMarketDailyService.getBulletinMeta(), []);
 
   // Subscrição reativa contínua ao MarketDataSyncService
   useEffect(() => {
@@ -178,7 +175,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
       })
       .filter(p => {
         if (promoChannelFilter === 'ALL') return true;
-        const promo = p.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[p.id];
+        const promo = p.promoOffer;
         return promo?.mediaChannel === promoChannelFilter;
       })
       .filter(p => {
@@ -187,7 +184,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
           return stats.validQuotesCount > 0;
         }
         if (quoteAvailabilityFilter === 'ONLY_TV_PROMO') {
-          const promo = p.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[p.id];
+          const promo = p.promoOffer;
           return Boolean(promo && promo.hasActivePromo && promo.promoPrice > 0);
         }
         return true;
@@ -254,7 +251,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
     const chainsWithOffers = new Set<string>();
 
     categoryProds.forEach(prod => {
-      const promo = prod.promoOffer || OFFICIAL_RJ_TV_PROMO_REGISTRY[prod.id];
+      const promo = prod.promoOffer;
       if (promo && promo.hasActivePromo && promo.promoPrice > 0) {
         count++;
         sumPromo += promo.promoPrice;
@@ -267,7 +264,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
       count,
       avgPromo: count > 0 ? Number((sumPromo / count).toFixed(2)) : 0,
       minPromo: minPromo === Infinity ? 0 : minPromo,
-      chains: Array.from(chainsWithOffers).join(', ') || 'Guanabara, Mundial, Supermarket, Assaí'
+      chains: Array.from(chainsWithOffers).join(', ') || 'Sem oferta publicada nesta aba'
     };
   }, [activeCategoryId, activeFlvSubdivision, products]);
 
@@ -278,7 +275,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
     let parityCount = 0;
 
     products.forEach(p => {
-      const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[p.id] || p.promoOffer;
+      const promo = p.promoOffer;
       if (promo && promo.hasActivePromo && promo.promoPrice > 0 && promo.chainId) {
         promosAudited++;
         const processedPrice = p.chainPrices[promo.chainId] || 0;
@@ -334,10 +331,11 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
       discrepancies,
       auditHash: `AUDIT-LIVE-${discrepancyCount}-${promosAudited}`,
       verifiedSources: [
-        'Associação de Supermercados do RJ (ASSERJ)',
-        'SEFAZ-RJ • Preço da Hora RJ (NFC-e)',
-        'Clipping TV Aberta (Globo RJ, Record RJ, SBT Rio)',
-        'Procon-RJ • Fiscalização de Ofertas'
+        'Prezunic RJ • API Oficial de Catálogo Online (VTEX)',
+        'Atacadão RJ • API Oficial de Catálogo Online (VTEX)',
+        'Supermercados Mundial • API Oficial de Encartes (GraphQL)',
+        'Zona Sul & Hortifruti RJ • APIs Oficiais de Catálogo (VTEX)',
+        'Supermercados Guanabara • Portal Oficial de Ofertas (/produtos)'
       ]
     };
   }, [products]);
@@ -349,7 +347,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
       const result = await PerishablesQuotesService.harmonizeProducts(products);
       setProducts(result.reconciledProducts);
       if (showToast) {
-        showToast(`Auditoria Concluída: ${result.resolvedCount} preços harmonizados e paridade de 100% restaurada no ERP!`);
+        showToast(`Auditoria Concluída: ${result.resolvedCount} preços harmonizados com as ofertas oficiais!`);
       }
     } catch (err) {
       console.error('Erro ao harmonizar:', err);
@@ -364,57 +362,107 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
     const updated = PerishablesQuotesService.updateProductChainPrice(disc.productId, disc.chainId, disc.announcedPrice);
     setProducts(updated);
     if (showToast) {
-      showToast(`Preço do ${disc.productName} na rede ${disc.chainName} harmonizado para R$ ${disc.announcedPrice.toFixed(2)}!`);
+      showToast(`Preço do ${disc.productName} na rede ${disc.chainName} atualizado para R$ ${disc.announcedPrice.toFixed(2)}!`);
     }
   };
 
-  // Handlers de Ações via MarketDataSyncService
-  const handleRefresh = async () => {
+  // Motor Real de Sincronização da Aba Ativa via APIs Oficiais das Redes RJ
+  const syncCategoryLive = useCallback(async (
+    catId: PerishableCategoryId,
+    flvSub: 'TODOS' | FlvSubdivision,
+    forceFresh: boolean,
+    silent = false,
+    baseProductsOverride?: PerishableProductItem[]
+  ) => {
     setIsRefreshing(true);
+    setSyncError(null);
     try {
-      const syncResult = await MarketDataSyncService.syncPerishables(products);
+      const syncResult = await MarketDataSyncService.syncPerishables(
+        baseProductsOverride ?? productsRef.current,
+        {
+          categoryId: catId,
+          flvSubdivision: catId === 'hortifruti_flv' ? flvSub : undefined,
+          forceFresh
+        }
+      );
       if (syncResult && Array.isArray(syncResult.syncedProducts)) {
         setProducts(syncResult.syncedProducts);
-        if (showToast) {
-          showToast(`✓ Cotações de perecíveis sincronizadas com fontes oficiais do RJ! (${syncResult.activePromosCount} ofertas ativas auditadas nas 12 redes em ${syncResult.statusDetails.latencyMs}ms)`);
+        if (Array.isArray(syncResult.liveChains)) {
+          setLiveChains(syncResult.liveChains);
+        }
+        const scopeKey = catId === 'hortifruti_flv' ? `${catId}:${flvSub}` : catId;
+        syncedScopesRef.current.add(scopeKey);
+        if (!silent && showToast) {
+          const onlineCount = (syncResult.liveChains || []).filter(c => c.status === 'ONLINE').length;
+          showToast(
+            `✓ Preços reais atualizados (${onlineCount} redes online • ${syncResult.activePromosCount} ofertas ativas em ${(syncResult.statusDetails.latencyMs / 1000).toFixed(1)}s)`
+          );
         }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Erro ao sincronizar cotações de perecíveis:', err);
-      if (showToast) showToast('Falha ao sincronizar cotações de perecíveis com as fontes oficiais do RJ.');
+      const msg = err?.message || 'Falha ao consultar APIs oficiais dos supermercados do RJ.';
+      setSyncError(msg);
+      if (showToast) showToast(msg);
     } finally {
       setIsRefreshing(false);
     }
+  }, [showToast]);
+
+  // Sincroniza automaticamente a categoria/subdivisão ativa ao vivo na primeira visita da sessão
+  useEffect(() => {
+    const scopeKey = activeCategoryId === 'hortifruti_flv'
+      ? `${activeCategoryId}:${activeFlvSubdivision}`
+      : activeCategoryId;
+    if (syncedScopesRef.current.has(scopeKey)) return;
+    syncedScopesRef.current.add(scopeKey);
+    void syncCategoryLive(activeCategoryId, activeFlvSubdivision, false, true);
+  }, [activeCategoryId, activeFlvSubdivision, syncCategoryLive]);
+
+  const handleRefresh = async () => {
+    await syncCategoryLive(activeCategoryId, activeFlvSubdivision, true, false);
   };
 
-  const handleResetBaseline = () => {
+  const handleResetBaseline = async () => {
     setIsResetting(true);
     try {
-      const restored = PerishablesQuotesService.resetToOfficialRJBaseline();
-      setProducts(restored);
+      const clean = PerishablesQuotesService.resetToOfficialRJBaseline();
+      syncedScopesRef.current.clear();
+      setProducts(clean);
       setSearchQuery('');
       setEditingCell(null);
-      if (showToast) showToast('Base oficial de supermercados do RJ restaurada com 100% de paridade entre anúncios e preços de gôndola!');
+      await syncCategoryLive(activeCategoryId, activeFlvSubdivision, true, false, clean);
     } finally {
       setIsResetting(false);
     }
   };
 
-  // Rastreamento ativo e funcional de comerciais de TV aberta RJ e encartes
+  // Rastreamento real de ofertas e encartes vigentes nas redes do RJ (aba ativa)
   const handleScanTvPromotions = async () => {
     setIsScanningTv(true);
+    setSyncError(null);
     try {
-      // Executa varredura profunda em todas as 11 sub-abas para máxima veracidade e sincronização
-      const result = await PerishablesQuotesService.scanTvAndEncartePromotions();
+      const result = await PerishablesQuotesService.scanTvAndEncartePromotions(
+        activeCategoryId,
+        true,
+        activeCategoryId === 'hortifruti_flv' ? activeFlvSubdivision : undefined
+      );
       setProducts(result.products);
+      if (Array.isArray(result.liveChains)) {
+        setLiveChains(result.liveChains);
+      }
       setRadarAuditTelemetry(result);
       setIsRadarAuditOpen(true);
       if (showToast) {
-        showToast(`Radar TV & Encartes RJ: ${result.activePromosCount} ofertas auditadas e ${result.updatedCompetitorPricesCount} preços de concorrentes sincronizados com sucesso!`);
+        showToast(
+          `Radar Ao Vivo RJ: ${result.activePromosCount} ofertas oficiais encontradas nas redes conectadas!`
+        );
       }
-    } catch (e) {
-      console.error('Erro ao escanear ofertas de TV:', e);
-      if (showToast) showToast('Erro ao sincronizar radar de comerciais de TV.');
+    } catch (e: any) {
+      console.error('Erro ao escanear ofertas oficiais RJ:', e);
+      const msg = e?.message || 'Erro ao consultar encartes e ofertas oficiais das redes do RJ.';
+      setSyncError(msg);
+      if (showToast) showToast(msg);
     } finally {
       setIsScanningTv(false);
     }
@@ -963,22 +1011,99 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
           </div>
         </div>
 
+        {/* Banner de Erro de Sincronização Ao Vivo (se houver) */}
+        {syncError && (
+          <div className="mt-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800 dark:text-rose-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span><strong>Erro na consulta ao vivo:</strong> {syncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] cursor-pointer"
+            >
+              Tentar Novamente
+            </button>
+          </div>
+        )}
+
+        {/* Painel Transparente de Conectividade das 12 Redes do RJ (Ao Vivo vs Lançamento Manual) */}
+        <div className="mt-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
+              <Wifi className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Fontes Conectadas Ao Vivo (APIs & Encartes Oficiais RJ):</span>
+            </div>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+              Redes sem API pública aberta ficam em branco (—) • Clique em qualquer célula para lançar sua pesquisa de campo (salva automaticamente)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {RJ_SUPERMARKET_CHAINS.map(chain => {
+              const health = liveChains.find(c => c.chainId === chain.id);
+              const isLiveChain = LIVE_API_CHAIN_IDS.has(chain.id);
+              const matched = health?.matchedCount ?? 0;
+
+              if (isLiveChain) {
+                const isNoOffers = health?.status === 'NO_OFFERS';
+                const isOffline = health?.status === 'ERROR';
+                return (
+                  <span
+                    key={chain.id}
+                    title={health?.endpointLabel || `API Oficial ${chain.name}`}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                      isOffline
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                        : isNoOffers
+                        ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${
+                      isOffline ? 'bg-rose-500' : isNoOffers ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`} />
+                    <span>{chain.shortName}</span>
+                    {health && (
+                      <span className="font-mono text-[9px] opacity-80">
+                        {isNoOffers ? '(sem encarte agora)' : isOffline ? '(offline)' : `(${matched})`}
+                      </span>
+                    )}
+                  </span>
+                );
+              }
+
+              return (
+                <span
+                  key={chain.id}
+                  title={`${chain.name}: sem API pública aberta — clique na célula da tabela para lançar o preço pesquisado em loja`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700"
+                >
+                  <PenLine className="w-2.5 h-2.5 opacity-60" />
+                  <span>{chain.shortName}</span>
+                  <span className="text-[9px] opacity-70">(manual)</span>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Banner de Auditoria de Dados e Paridade Comercial */}
         {auditReport.discrepancyCount > 0 ? (
-          <div className="mt-4 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-400 dark:border-rose-800 flex flex-wrap items-center justify-between gap-3 shadow-sm animate-pulse">
+          <div className="mt-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-400 dark:border-rose-800 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
               <div>
                 <div className="font-black text-rose-950 dark:text-rose-200 text-xs flex items-center gap-2">
-                  <span>ALERTA DE AUDITORIA: {auditReport.discrepancyCount} DISCREPÂNCIAS DETECTADAS!</span>
+                  <span>ALERTA DE AUDITORIA: {auditReport.discrepancyCount} DISCREPÂNCIAS DETECTADAS</span>
                   <span className="px-2 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-mono">
                     {auditReport.integrityScore}% Paridade
                   </span>
                 </div>
                 <p className="text-[11px] text-rose-800 dark:text-rose-300 mt-0.5">
-                  Preços de concorrentes na cotação diferem das ofertas anunciadas na mídia (TV/Encartes).
+                  Preços na tabela diferem das ofertas oficiais capturadas nas redes conectadas.
                 </p>
               </div>
             </div>
@@ -1003,14 +1128,11 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
             </div>
           </div>
         ) : (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-300/60 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+          <div className="mt-3 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-300/60 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 shadow-xs">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200">
-                Auditoria de Dados Conforme: 100% de paridade entre os anúncios oficiais de TV/Encartes e as tabelas do ERP.
-              </span>
-              <span className="text-[10px] text-emerald-700/80 dark:text-emerald-400 font-mono hidden sm:inline">
-                (Auditado SEFAZ-RJ / ASSERJ / Procon-RJ)
+                Preços Reais & Auditados: dados coletados diretamente das APIs/encartes oficiais das redes conectadas + lançamentos manuais preservados.
               </span>
             </div>
             <button
@@ -1019,7 +1141,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
               className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-300 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Ver Certificado de Auditoria</span>
+              <span>Ver Relatório de Paridade</span>
             </button>
           </div>
         )}
@@ -1032,11 +1154,11 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
               <span>Painel Congelado Ativo: Redes e Cortes Fixados</span>
             </span>
             <span className="text-[11px] text-slate-500 hidden md:inline">
-              Navegue livremente pelas colunas dos concorrentes sem perder a referência do corte e dos supermercados.
+              Passe o mouse sobre qualquer preço para ver o produto exato encontrado no site da rede ou clique no ícone externo para conferir.
             </span>
           </div>
           <span className="text-[11px] font-mono font-bold text-slate-500">
-            {filteredProducts.length} itens auditados
+            {filteredProducts.length} itens na aba
           </span>
         </div>
 
@@ -1055,20 +1177,28 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                   </div>
                 </th>
                 <th className="py-3 px-2 text-center whitespace-nowrap">Unid.</th>
-                {RJ_SUPERMARKET_CHAINS.map(chain => (
-                  <th key={chain.id} className="py-3 px-2.5 text-right whitespace-nowrap" title={`${chain.name} (${chain.profile})`}>
-                    <div className="flex flex-col items-end">
-                      <span>{chain.shortName}</span>
-                      <span className={`text-[8px] font-normal px-1 py-0.1 rounded mt-0.5 ${
-                        chain.profile === 'ATACAREJO' ? 'bg-amber-400/30 text-amber-200' :
-                        chain.profile === 'PREMIUM' ? 'bg-purple-400/30 text-purple-200' :
-                        'bg-emerald-400/30 text-emerald-200'
-                      }`}>
-                        {chain.profile}
-                      </span>
-                    </div>
-                  </th>
-                ))}
+                {RJ_SUPERMARKET_CHAINS.map(chain => {
+                  const isLiveChain = LIVE_API_CHAIN_IDS.has(chain.id);
+                  return (
+                    <th key={chain.id} className="py-3 px-2.5 text-right whitespace-nowrap" title={`${chain.name} (${chain.profile}) • ${isLiveChain ? 'Integrado Ao Vivo via API Oficial' : 'Lançamento Manual de Pesquisa'}`}>
+                      <div className="flex flex-col items-end">
+                        <div className="flex items-center gap-1">
+                          {isLiveChain && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block shrink-0" title="Conectado ao vivo" />
+                          )}
+                          <span>{chain.shortName}</span>
+                        </div>
+                        <span className={`text-[8px] font-normal px-1 py-0.1 rounded mt-0.5 ${
+                          chain.profile === 'ATACAREJO' ? 'bg-amber-400/30 text-amber-200' :
+                          chain.profile === 'PREMIUM' ? 'bg-purple-400/30 text-purple-200' :
+                          'bg-emerald-400/30 text-emerald-200'
+                        }`}>
+                          {chain.profile}
+                        </span>
+                      </div>
+                    </th>
+                  );
+                })}
                 
                 {/* Coluna Especial: Cotação do Preço de Promoção de Encartes, TV, Clube & Redes */}
                 <th className="py-3 px-3 text-center bg-gradient-to-r from-amber-700 to-amber-800 text-amber-100 font-black min-w-[165px] shadow-sm" title="Preço anunciado em comerciais de TV aberta RJ (Globo/Record), encartes, clubes de fidelidade, lâminas e redes sociais vigentes">
@@ -1130,40 +1260,49 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                     {/* Preços nas 12 redes */}
                     {RJ_SUPERMARKET_CHAINS.map(chain => {
                       const price = product.chainPrices[chain.id] || 0;
-                      const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[product.id] || product.promoOffer;
+                      const meta = product.chainMeta?.[chain.id];
+                      const isManual = meta?.origin === 'MANUAL';
+                      const promo = product.promoOffer;
                       const isPromoChain = promo && promo.hasActivePromo && promo.promoPrice > 0 && promo.chainId === chain.id;
                       const hasDiscrepancy = isPromoChain && Math.abs(price - promo.promoPrice) > 0.009;
                       const isMin = price === stats.minPrice && price > 0;
-                      const isMax = price === stats.maxPrice && price > 0;
+                      const isMax = price === stats.maxPrice && price > 0 && stats.validQuotesCount > 1;
                       const isEditing = editingCell?.productId === product.id && editingCell?.chainId === chain.id;
                       const channel = isPromoChain ? (promo.mediaChannel || (promo.mediaType.startsWith('TV') ? 'TV' : 'ENCARTE')) : null;
+                      const isLiveChain = LIVE_API_CHAIN_IDS.has(chain.id);
+
+                      const cellTooltip = hasDiscrepancy
+                        ? `⚠️ DISCREPÂNCIA: Oferta Oficial R$ ${promo.promoPrice.toFixed(2)} vs Tabela R$ ${price.toFixed(2)}. Clique para editar ou abrir Auditoria.`
+                        : isManual
+                          ? `R$ ${price.toFixed(2)} no ${chain.name} (Lançamento Manual em ${meta?.syncedAt || 'Hoje'}) • Clique para editar ou digite 0 para limpar`
+                          : isPromoChain
+                            ? `Oferta Real ${promo.mediaLabel}: ${meta?.matchedProductName || product.name} • De R$ ${promo.regularPrice?.toFixed(2) || '-'} Por R$ ${price.toFixed(2)} • Clique para editar`
+                            : price > 0
+                              ? `${meta?.matchedProductName || product.name} — R$ ${price.toFixed(2)} no ${chain.name} (API Oficial • ${meta?.syncedAt || 'Hoje'}) • Clique para editar`
+                              : isLiveChain
+                                ? `Sem SKU correspondente em estoque agora no ${chain.name} • Clique para lançar preço manualmente`
+                                : `${chain.name} sem API pública aberta • Clique para lançar o preço pesquisado em loja`;
 
                       return (
-                        <td 
-                          key={chain.id} 
+                        <td
+                          key={chain.id}
                           className={`py-2 px-2 text-right group relative cursor-pointer transition-all ${
                             hasDiscrepancy
-                              ? 'bg-rose-100/90 dark:bg-rose-950/60 ring-2 ring-inset ring-rose-500 font-black text-rose-950 dark:text-rose-200 animate-pulse'
-                              : isPromoChain 
-                                ? 'bg-amber-100/70 dark:bg-amber-950/40 ring-1 ring-inset ring-amber-400/60 font-black text-amber-950 dark:text-amber-200' 
-                                : isMin 
-                                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-black text-emerald-700 dark:text-emerald-400' 
-                                  : isMax 
-                                    ? 'bg-rose-50/40 dark:bg-rose-950/20 text-rose-700 dark:text-rose-400' 
-                                    : price > 0
-                                      ? 'text-slate-800 dark:text-slate-200'
-                                      : 'text-slate-400 dark:text-slate-600 bg-slate-50/30 dark:bg-slate-900/20'
+                              ? 'bg-rose-100/90 dark:bg-rose-950/60 ring-2 ring-inset ring-rose-500 font-black text-rose-950 dark:text-rose-200'
+                              : isManual
+                                ? 'bg-sky-50/70 dark:bg-sky-950/30 ring-1 ring-inset ring-sky-400/50 font-bold text-sky-900 dark:text-sky-200'
+                                : isPromoChain
+                                  ? 'bg-amber-100/70 dark:bg-amber-950/40 ring-1 ring-inset ring-amber-400/60 font-black text-amber-950 dark:text-amber-200'
+                                  : isMin
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-black text-emerald-700 dark:text-emerald-400'
+                                    : isMax
+                                      ? 'bg-rose-50/40 dark:bg-rose-950/20 text-rose-700 dark:text-rose-400'
+                                      : price > 0
+                                        ? 'text-slate-800 dark:text-slate-200'
+                                        : 'text-slate-400 dark:text-slate-600 bg-slate-50/30 dark:bg-slate-900/20'
                           }`}
                           onClick={() => !isEditing && startEditing(product.id, chain.id, price)}
-                          title={
-                            hasDiscrepancy
-                              ? `⚠️ DISCREPÂNCIA DETECTADA: Preço Anunciado R$ ${promo.promoPrice.toFixed(2)} vs Preço Processado R$ ${price.toFixed(2)}. Clique para resolver no Log de Auditoria.`
-                              : isPromoChain 
-                                ? `Oferta Anunciada em ${promo.mediaLabel} (De: R$ ${promo.regularPrice?.toFixed(2)} Por: R$ ${price.toFixed(2)}) • Clique para editar` 
-                                : price > 0
-                                  ? `R$ ${price.toFixed(2)} no ${chain.name} • Clique para editar preço`
-                                  : `Sem cotação registrada no dia pela rede ${chain.name} (Metodologia BGRJ) • Clique para lançar cotação`
-                          }
+                          title={cellTooltip}
                         >
                           {isEditing ? (
                             <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
@@ -1203,7 +1342,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                                     setIsDiscrepancyModalOpen(true);
                                   }}
                                   className="px-1 py-0.2 rounded text-[7.5px] font-black uppercase tracking-wider flex items-center gap-0.5 shadow-xs cursor-pointer bg-rose-600 hover:bg-rose-500 text-white shrink-0"
-                                  title="Divergência entre anúncio e cotação. Clique para abrir Log de Auditoria."
+                                  title="Divergência entre oferta e cotação. Clique para abrir Log de Auditoria."
                                 >
                                   <AlertTriangle className="w-2.5 h-2.5" />
                                   <span>Divergência</span>
@@ -1216,7 +1355,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                                     setSelectedTvPromoProduct({ product, promo, stats });
                                   }}
                                   className="px-1 py-0.2 rounded text-[8px] font-black uppercase tracking-wider flex items-center gap-0.5 shadow-xs cursor-pointer hover:scale-105 transition shrink-0 bg-amber-600 hover:bg-amber-500 text-white"
-                                  title={`Oferta Anunciada em ${promo.mediaLabel} • Clique para ver detalhes`}
+                                  title={`Oferta Real ${promo.mediaLabel} • Clique para ver comprovante`}
                                 >
                                   {channel === 'TV' && <Tv className="w-2.5 h-2.5" />}
                                   {channel === 'ENCARTE' && <FileSpreadsheet className="w-2.5 h-2.5" />}
@@ -1225,24 +1364,43 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                                   {channel === 'REDES' && <Radio className="w-2.5 h-2.5" />}
                                   <span>{channel}</span>
                                 </button>
+                              ) : isManual ? (
+                                <span
+                                  className="px-1 py-0.2 rounded text-[7.5px] font-black uppercase bg-sky-600 text-white shrink-0"
+                                  title="Preço inserido manualmente (protegido contra sobrescrita)"
+                                >
+                                  MAN
+                                </span>
                               ) : null}
                               {price > 0 ? (
                                 <>
                                   <span className="font-mono font-medium">R$ {price.toFixed(2)}</span>
+                                  {meta?.sourceUrl && (
+                                    <a
+                                      href={meta.sourceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="p-0.5 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 opacity-0 group-hover:opacity-100 transition shrink-0"
+                                      title={`Conferir produto oficial no site (${meta.matchedProductName})`}
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       handleOpenPriceHistory(product, chain.id, stats);
                                     }}
-                                    className="p-0.5 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 opacity-60 group-hover:opacity-100 transition shrink-0 cursor-pointer"
-                                    title={`Ver evolução de 4 semanas no ${chain.shortName}`}
+                                    className="p-0.5 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 opacity-50 group-hover:opacity-100 transition shrink-0 cursor-pointer"
+                                    title={`Ver evolução no ${chain.shortName}`}
                                   >
                                     <History className="w-3 h-3" />
                                   </button>
                                 </>
                               ) : (
-                                <span className="font-mono text-slate-400 dark:text-slate-600 font-semibold select-none pr-1" title={`Sem cotação registrada no dia pela rede ${chain.name} (Metodologia BGRJ)`}>—</span>
+                                <span className="font-mono text-slate-400 dark:text-slate-600 font-semibold select-none pr-1">—</span>
                               )}
                               <Edit3 className="w-2.5 h-2.5 text-slate-300 opacity-0 group-hover:opacity-100 transition shrink-0" />
                             </div>
@@ -1251,20 +1409,23 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                       );
                     })}
 
-                    {/* Coluna Especial: Oferta de Promoção de TV / Encarte / Clube / Lâmina / Redes RJ */}
+                    {/* Coluna Especial: Oferta de Promoção Real */}
                     <td className="py-2 px-2.5 text-center bg-amber-50/70 dark:bg-amber-950/25 border-x border-amber-200/50 dark:border-amber-900/30 font-sans">
                       {(() => {
-                        const promo = OFFICIAL_RJ_TV_PROMO_REGISTRY[product.id] || product.promoOffer;
+                        const promo = product.promoOffer;
                         if (promo && promo.hasActivePromo && promo.promoPrice > 0) {
                           const channel = promo.mediaChannel || (promo.mediaType.startsWith('TV') ? 'TV' : 'ENCARTE');
                           const badgeConfig = {
                             TV: { bg: 'bg-indigo-600 text-white', label: 'TV RJ', icon: Tv },
                             CLUBE: { bg: 'bg-purple-600 text-white', label: 'CLUBE', icon: Tag },
-                            ENCARTE: { bg: 'bg-amber-600 text-white', label: 'TABLOIDE', icon: FileSpreadsheet },
+                            ENCARTE: { bg: 'bg-amber-600 text-white', label: 'OFERTA', icon: FileSpreadsheet },
                             LAMINA: { bg: 'bg-teal-700 text-white', label: 'LÂMINA', icon: Layers },
                             REDES: { bg: 'bg-rose-600 text-white', label: 'REDES', icon: Sparkles }
                           }[channel] || { bg: 'bg-amber-600 text-white', label: 'PROMO', icon: Tag };
                           const IconComponent = badgeConfig.icon;
+                          const savingsPct = promo.regularPrice && promo.regularPrice > promo.promoPrice
+                            ? Math.round(((promo.regularPrice - promo.promoPrice) / promo.regularPrice) * 100)
+                            : (stats.avgPrice > promo.promoPrice ? Math.round(((stats.avgPrice - promo.promoPrice) / stats.avgPrice) * 100) : 0);
 
                           return (
                             <button
@@ -1275,7 +1436,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                                 stats
                               })}
                               className="w-full text-left p-1.5 rounded-xl bg-white hover:bg-amber-50 dark:bg-slate-900 dark:hover:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 transition group cursor-pointer shadow-xs hover:shadow-md"
-                              title={`Auditar veiculação: ${promo.chainName} (${promo.mediaLabel})`}
+                              title={`Conferir oferta real: ${promo.chainName} (${promo.mediaLabel})`}
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <span className="font-mono font-black text-xs text-amber-950 dark:text-amber-100">
@@ -1290,9 +1451,9 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                                 <span className="truncate max-w-[85px] font-bold text-slate-800 dark:text-slate-100">
                                   {promo.chainName.split(' ')[0]}
                                 </span>
-                                {stats.avgPrice > 0 && (
+                                {savingsPct > 0 && (
                                   <span className="text-[8px] font-black text-emerald-700 dark:text-emerald-400 font-mono">
-                                    -{Math.round(((stats.avgPrice - promo.promoPrice) / stats.avgPrice) * 100)}%
+                                    -{savingsPct}%
                                   </span>
                                 )}
                               </div>
@@ -1303,7 +1464,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                           );
                         }
                         return (
-                          <span className="text-[11px] text-slate-400 dark:text-slate-600 font-mono font-medium select-none" title="Sem veiculação de mídia no dia para este item">
+                          <span className="text-[11px] text-slate-400 dark:text-slate-600 font-mono font-medium select-none" title="Sem oferta promocional publicada no momento nas redes conectadas">
                             —
                           </span>
                         );
@@ -1329,7 +1490,7 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                             type="button"
                             onClick={() => handleOpenPriceHistory(product, undefined, stats)}
                             className="p-1 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/60 transition cursor-pointer"
-                            title="Ver gráfico de evolução do preço médio no RJ (4 semanas)"
+                            title="Ver gráfico de evolução do preço médio no RJ"
                           >
                             <History className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                           </button>
@@ -1343,11 +1504,32 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
                     </td>
 
                     {/* Fonte / Auditoria */}
-                    <td className="py-3 px-3 font-sans text-center text-[10px] text-slate-500">
-                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                        <span>Aferido BGRJ</span>
-                      </span>
+                    <td className="py-3 px-3 font-sans text-center text-[10px] text-slate-500 whitespace-nowrap">
+                      {(() => {
+                        const liveCount = Object.values(product.chainMeta || {}).filter(m => m?.origin === 'LIVE_API').length;
+                        const manualCount = Object.values(product.chainMeta || {}).filter(m => m?.origin === 'MANUAL').length;
+                        if (liveCount > 0) {
+                          return (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold" title={product.lastSurveyDate}>
+                              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                              <span>{liveCount} API{manualCount > 0 ? ` + ${manualCount} Man.` : ' ao vivo'}</span>
+                            </span>
+                          );
+                        }
+                        if (manualCount > 0) {
+                          return (
+                            <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-400 font-semibold" title={product.lastSurveyDate}>
+                              <PenLine className="w-3 h-3 text-sky-500" />
+                              <span>{manualCount} Manual</span>
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="text-slate-400 dark:text-slate-500" title="Sem cotação ativa nas APIs conectadas no momento">
+                            Sem cotação
+                          </span>
+                        );
+                      })()}
                     </td>
                   </tr>
                 );
@@ -1469,23 +1651,20 @@ export const PerishablesQuotesView: React.FC<PerishablesQuotesViewProps> = ({ sh
           </table>
         </div>
 
-        {/* 6. CRITÉRIOS METODOLÓGICOS E AUDITORIA TÉCNICA */}
+        {/* 6. CRITÉRIOS METODOLÓGICOS E PROCEDÊNCIA REAL */}
         <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 leading-relaxed space-y-1.5">
           <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Critérios Metodológicos da Cotação de Perecíveis • 12 Redes Supermercadistas RJ</span>
+            <span>Critérios Metodológicos e Procedência Real • Varejo RJ</span>
           </div>
           <p className="text-[11px]">
-            • <strong>Sub-abas Normatizadas:</strong> Monitoramento estruturado para <em>CORTE DE FRANGO</em> (Resfriados e Congelados), <em>CORTE DE CARNE SECA</em>, <em>MIUDO BOVINO</em>, <em>SUINO SALGADO</em>, <em>CHARQUE / CARNE SECA</em>, <em>QUEIJO MUSSARELA / PRATO</em>, <em>LINGÜIÇA DE CHURRASCO</em>, <em>LEITE UHT DE 1LT</em>, <em>CORTE CARNE BOV</em>, <em>CORTE CARNE SUINA</em> e <em>HORTFRUT / FLV</em> (com divisão dinâmica entre <strong>FRUTAS, LEGUMES, OVOS, ALHO e HORTALIÇAS</strong>).
+            • <strong>Coleta Ao Vivo (Zero Simulação):</strong> Os preços exibidos para <em>Prezunic</em>, <em>Atacadão</em>, <em>Supermercados Mundial</em>, <em>Zona Sul</em>, <em>Hortifruti</em> e <em>Guanabara</em> são consultados em tempo real diretamente nas APIs e portais oficiais de ofertas de cada rede.
           </p>
           <p className="text-[11px]">
-            • <strong>Radar de Comerciais de TV e Encartes:</strong> Captura e clipping diário de ofertas veiculadas na TV aberta do RJ (Globo RJ, Record RJ, SBT Rio), tabloides impressos e aplicativos oficiais das maiores redes fluminenses.
+            • <strong>Transparência e Conferência Direta:</strong> Ao passar o mouse sobre qualquer preço sincronizado você vê o nome exato do produto encontrado na rede e pode clicar no ícone de link externo para conferir o valor direto no site oficial.
           </p>
           <p className="text-[11px]">
-            • <strong>Fontes Oficiais Fluminenses:</strong> Associação de Supermercados do Estado do RJ (ASSERJ), Procon-RJ, Preço da Hora RJ (SEFAZ-RJ / NFC-e) e encartes semanais oficiais de balcão e auto-serviço.
-          </p>
-          <p className="text-[11px]">
-            • <strong>Edição e Simulação:</strong> Você pode clicar em qualquer valor na tabela para simular preços de venda ou recalibrar margens de balcão. Para retornar aos dados oficiais, use o botão <em>Limpar e Resetar</em>.
+            • <strong>Lançamento Manual Preservado:</strong> Redes sem API pública aberta (<em>Supermarket, Rede Economia, Dom Atacadista, Assaí RJ, Princesa e Multi Market</em>) permanecem em branco (—) até que você clique na célula e informe o preço pesquisado em loja; valores manuais ficam marcados com o selo <strong>MAN</strong> e não são sobrescritos ao sincronizar.
           </p>
         </div>
       </div>
