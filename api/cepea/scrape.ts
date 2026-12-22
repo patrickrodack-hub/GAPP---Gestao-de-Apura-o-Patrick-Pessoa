@@ -1,5 +1,5 @@
-import { scrapeCepeaRealTime } from '../../src/services/cepeaScraper';
-import { marketQuotesCacheService } from '../../src/services/marketQuotesCacheService';
+import { scrapeCepeaRealTime } from '../../src/services/cepeaScraper.js';
+import { marketQuotesCacheService } from '../../src/services/marketQuotesCacheService.js';
 
 export default async function handler(_req: any, res: any) {
   try {

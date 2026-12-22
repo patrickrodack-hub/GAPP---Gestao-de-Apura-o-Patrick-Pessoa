@@ -1,6 +1,11 @@
-import { perishablesTvPromoScraperService } from '../../src/services/perishablesTvPromoScraper';
+import { perishablesTvPromoScraperService } from '../../src/services/perishablesTvPromoScraper.js';
 
 export default async function handler(req: any, res: any) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Allow', 'GET, POST, OPTIONS');
+    return res.status(204).end();
+  }
+
   try {
     let body: any = req.body;
     if (typeof body === 'string' && body.trim()) {
@@ -37,9 +42,17 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json(data);
   } catch (err: any) {
     console.error('[Vercel API /api/perishables/sync] Erro:', err);
+    const detail =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'string'
+        ? err
+        : err?.message
+        ? String(err.message)
+        : 'Falha de comunicação';
     return res.status(500).json({
       error: 'Erro ao executar sincronização ao vivo de perecíveis com as redes do RJ',
-      message: err?.message || 'Falha de comunicação',
+      message: detail,
     });
   }
 }

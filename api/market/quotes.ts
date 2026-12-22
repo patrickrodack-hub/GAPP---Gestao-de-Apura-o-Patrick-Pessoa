@@ -1,4 +1,4 @@
-import { marketQuotesCacheService } from '../../src/services/marketQuotesCacheService';
+import { marketQuotesCacheService } from '../../src/services/marketQuotesCacheService.js';
 
 export default async function handler(_req: any, res: any) {
   try {

@@ -1,4 +1,4 @@
-import { parseSalesPdfDocument } from '../../src/services/pdfSalesParserServer';
+import { parseSalesPdfDocument } from '../../src/services/pdfSalesParserServer.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method && req.method !== 'POST') {

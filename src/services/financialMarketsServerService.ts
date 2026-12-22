@@ -13,8 +13,8 @@ import type {
   FinancialHistoryPoint,
   FinancialMarketsResponse,
   FinancialPeriod,
-} from './financialMarketsService';
-import { marketQuotesCacheService } from './marketQuotesCacheService';
+} from './financialMarketsService.js';
+import { marketQuotesCacheService } from './marketQuotesCacheService.js';
 
 const TROY_OUNCE_IN_GRAMS = 31.1034768;
 

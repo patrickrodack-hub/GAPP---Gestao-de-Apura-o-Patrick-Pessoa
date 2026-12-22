@@ -1,13 +1,14 @@
-import {
+import type {
   PerishableProductItem,
   PerishableTvPromoOffer,
   PriceDiscrepancyItem,
   PerishablesAuditReport,
   PerishableCategoryId,
   FlvSubdivision,
-} from '../types/perishablesQuotes';
-import { RJ_SUPERMARKET_CHAINS, INITIAL_PERISHABLE_PRODUCTS } from '../data/perishablesCatalog';
-import { rjSupermarketsLiveScraper, LiveChainHealth } from './rjSupermarketsLiveScraper';
+} from '../types/perishablesQuotes.js';
+import { RJ_SUPERMARKET_CHAINS, INITIAL_PERISHABLE_PRODUCTS } from '../data/perishablesCatalog.js';
+import { rjSupermarketsLiveScraper } from './rjSupermarketsLiveScraper.js';
+import type { LiveChainHealth } from './rjSupermarketsLiveScraper.js';
 
 /**
  * SERVIÇO REAL DE CONSULTA E AUDITORIA DE PREÇOS & OFERTAS DAS REDES DO RJ

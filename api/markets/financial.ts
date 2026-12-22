@@ -1,5 +1,5 @@
-import { getRealFinancialMarkets } from '../../src/services/financialMarketsServerService';
-import type { FinancialPeriod } from '../../src/services/financialMarketsService';
+import { getRealFinancialMarkets } from '../../src/services/financialMarketsServerService.js';
+import type { FinancialPeriod } from '../../src/services/financialMarketsService.js';
 
 export default async function handler(req: any, res: any) {
   try {

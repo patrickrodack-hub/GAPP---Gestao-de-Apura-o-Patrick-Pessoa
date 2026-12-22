@@ -1,4 +1,4 @@
-import { perishablesTvPromoScraperService } from '../../../src/services/perishablesTvPromoScraper';
+import { perishablesTvPromoScraperService } from '../../../src/services/perishablesTvPromoScraper.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method && req.method !== 'POST') {

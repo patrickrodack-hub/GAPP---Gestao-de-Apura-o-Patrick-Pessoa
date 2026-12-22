@@ -4,7 +4,8 @@
  * alinhado aos dados de cotação oficiais do CEPEA/ESALQ.
  */
 
-import { scrapeCepeaRealTime, CepeaScrapeResult } from './cepeaScraper';
+import { scrapeCepeaRealTime } from './cepeaScraper.js';
+import type { CepeaScrapeResult } from './cepeaScraper.js';
 
 export interface MarketCacheData {
   lastSyncTimestamp: number;

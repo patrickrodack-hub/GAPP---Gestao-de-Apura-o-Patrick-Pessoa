@@ -1,4 +1,4 @@
-import {
+import type {
   DesossaCategoryGroup,
   PdfSalesCategorySummary,
   PdfSalesImportResult,
@@ -17,13 +17,13 @@ import {
   Store,
   Supplier,
   YieldParams,
-} from '../types/erp';
+} from '../types/erp.js';
 import {
   DEFAULT_CUT_YIELD_WEIGHTS,
   DEFAULT_MESA_CARCASS_PERCENTS,
   DEFAULT_MESA_COST_FACTORS,
   getCutYieldWeightsFromSimulation,
-} from './calculationService';
+} from './calculationService.js';
 
 export const SLAUGHTERHOUSE_CATEGORY_ORDER: SlaughterhouseCutCategory[] = [
   'dianteiro',

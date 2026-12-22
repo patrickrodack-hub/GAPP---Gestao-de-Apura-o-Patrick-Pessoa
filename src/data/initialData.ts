@@ -1,4 +1,4 @@
-import { Product, Store, SheetRowData, PurchaseBatch, WasteRecord, Supplier } from '../types/erp';
+import type { Product, Store, SheetRowData, PurchaseBatch, WasteRecord, Supplier } from '../types/erp.js';
 
 export const INITIAL_STORES: Store[] = [
   { id: 'str_1', code: 'SR-01', name: 'CM SANTA ROSA', city: 'Niterói / RJ', manager: 'Carlos Eduardo', chamberCapacityPieces: 45, active: true },
@@ -1146,7 +1146,7 @@ export const ALL_SYSTEM_MODULES: SystemModuleItem[] = [
   },
 ];
 
-export const INITIAL_USERS: import('../types/erp').SystemUser[] = [
+export const INITIAL_USERS: import('../types/erp.js').SystemUser[] = [
   {
     id: 'user_dev_patrick',
     name: 'Patrick Pessoa',

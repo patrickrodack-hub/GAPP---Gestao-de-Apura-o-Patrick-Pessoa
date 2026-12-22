@@ -1,4 +1,4 @@
-import type { PerishableCategoryDef, RJSupermarketChain, PerishableProductItem } from '../types/perishablesQuotes';
+import type { PerishableCategoryDef, RJSupermarketChain, PerishableProductItem } from '../types/perishablesQuotes.js';
 
 export const PERISHABLE_CATEGORIES: PerishableCategoryDef[] = [
   {

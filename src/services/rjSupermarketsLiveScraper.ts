@@ -1,10 +1,10 @@
-import {
+import type {
   FlvSubdivision,
   PerishableCategoryId,
   PerishableChainPriceMeta,
   PerishableProductItem,
   PerishableTvPromoOffer,
-} from '../types/perishablesQuotes';
+} from '../types/perishablesQuotes.js';
 
 export interface LiveChainHealth {
   chainId: string;
@@ -61,6 +61,23 @@ const REQUEST_HEADERS: Record<string, string> = {
   Accept: 'application/json, text/html;q=0.9, */*;q=0.8',
   'Accept-Language': 'pt-BR,pt;q=0.9',
 };
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const VTEX_CHAINS: Array<{
   chainId: string;
@@ -1205,10 +1222,13 @@ class RjSupermarketsLiveScraper {
 
     const url = `${apiBase}/api/catalog_system/pub/products/search/${encodeURIComponent(query)}?_from=0&_to=9`;
     try {
-      const res = await fetch(url, {
-        headers: REQUEST_HEADERS,
-        signal: AbortSignal.timeout(4200),
-      });
+      const res = await fetchWithTimeout(
+        url,
+        {
+          headers: REQUEST_HEADERS,
+        },
+        4200
+      );
       if (!res.ok && res.status !== 206) {
         return [];
       }
@@ -1230,15 +1250,17 @@ class RjSupermarketsLiveScraper {
     }
 
     try {
-      const res = await fetch('https://mundial-api.supermercadosmundial.com.br/graphql', {
-        method: 'POST',
-        headers: {
-          ...REQUEST_HEADERS,
-          'Content-Type': 'application/json',
-          'apollo-require-preflight': 'true',
-        },
-        body: JSON.stringify({
-          query: `{
+      const res = await fetchWithTimeout(
+        'https://mundial-api.supermercadosmundial.com.br/graphql',
+        {
+          method: 'POST',
+          headers: {
+            ...REQUEST_HEADERS,
+            'Content-Type': 'application/json',
+            'apollo-require-preflight': 'true',
+          },
+          body: JSON.stringify({
+            query: `{
             offers(limit: 700, offset: 0) {
               price
               oldPrice
@@ -1248,9 +1270,10 @@ class RjSupermarketsLiveScraper {
               product { sku description customName customBrand customWeight }
             }
           }`,
-        }),
-        signal: AbortSignal.timeout(4800),
-      });
+          }),
+        },
+        4800
+      );
       if (!res.ok) return { ok: false, offers: [] };
       const json = await res.json();
       const offers: MundialOffer[] = Array.isArray(json?.data?.offers) ? json.data.offers : [];
@@ -1277,10 +1300,13 @@ class RjSupermarketsLiveScraper {
       sectionIds.map(async (sectionId) => {
         const url = `https://www.supermercadosguanabara.com.br/produtos/${sectionId}`;
         try {
-          const res = await fetch(url, {
-            headers: REQUEST_HEADERS,
-            signal: AbortSignal.timeout(4000),
-          });
+          const res = await fetchWithTimeout(
+            url,
+            {
+              headers: REQUEST_HEADERS,
+            },
+            4000
+          );
           if (!res.ok) return;
           anySuccess = true;
           const html = await res.text();

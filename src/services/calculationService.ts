@@ -1,5 +1,5 @@
-import { SheetRowData, Product, YieldAnalysisCuts, PrimaryDesmembramentoMesa, YieldParams } from '../types/erp';
-import { INITIAL_PRODUCTS } from '../data/initialData';
+import type { SheetRowData, Product, YieldAnalysisCuts, PrimaryDesmembramentoMesa, YieldParams } from '../types/erp.js';
+import { INITIAL_PRODUCTS } from '../data/initialData.js';
 
 export interface ColumnTotals {
   pedidoDianteiro: number;

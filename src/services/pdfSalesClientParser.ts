@@ -1,13 +1,13 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { INITIAL_STORES } from '../data/initialData';
-import { PdfSalesImportResult, PdfSalesParsedCutItem, PdfSalesStoreTotal } from '../types/erp';
+import { INITIAL_STORES } from '../data/initialData.js';
+import type { PdfSalesImportResult, PdfSalesParsedCutItem, PdfSalesStoreTotal } from '../types/erp.js';
+import type { StoreRefLike } from './slaughterhouseOrderService.js';
 import {
-  StoreRefLike,
   buildRecognizedStoresMetadata,
   classifyBeefCut,
   matchStoreReference,
   parseRawSalesText,
-} from './slaughterhouseOrderService';
+} from './slaughterhouseOrderService.js';
 
 interface GeminiExtractedCut {
   cutName: string;
