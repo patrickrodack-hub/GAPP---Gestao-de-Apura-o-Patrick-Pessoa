@@ -6,7 +6,7 @@ import {
   PerishableCategoryId,
   FlvSubdivision,
 } from '../types/perishablesQuotes';
-import { RJ_SUPERMARKET_CHAINS, INITIAL_PERISHABLE_PRODUCTS } from './perishablesQuotesService';
+import { RJ_SUPERMARKET_CHAINS, INITIAL_PERISHABLE_PRODUCTS } from '../data/perishablesCatalog';
 import { rjSupermarketsLiveScraper, LiveChainHealth } from './rjSupermarketsLiveScraper';
 
 /**

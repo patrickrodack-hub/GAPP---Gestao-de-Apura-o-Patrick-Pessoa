@@ -1207,7 +1207,7 @@ class RjSupermarketsLiveScraper {
     try {
       const res = await fetch(url, {
         headers: REQUEST_HEADERS,
-        signal: AbortSignal.timeout(5500),
+        signal: AbortSignal.timeout(4200),
       });
       if (!res.ok && res.status !== 206) {
         return [];
@@ -1249,7 +1249,7 @@ class RjSupermarketsLiveScraper {
             }
           }`,
         }),
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(4800),
       });
       if (!res.ok) return { ok: false, offers: [] };
       const json = await res.json();
@@ -1279,7 +1279,7 @@ class RjSupermarketsLiveScraper {
         try {
           const res = await fetch(url, {
             headers: REQUEST_HEADERS,
-            signal: AbortSignal.timeout(5500),
+            signal: AbortSignal.timeout(4000),
           });
           if (!res.ok) return;
           anySuccess = true;
@@ -1537,12 +1537,6 @@ class RjSupermarketsLiveScraper {
 
     const targetProducts = products.filter((p) => targetIds.has(p.id));
 
-    // 1. Dispara em paralelo: Mundial GraphQL + Guanabara Encarte + consultas únicas VTEX
-    const [mundialRes, guanabaraRes] = await Promise.all([
-      this.fetchMundialLiveOffers(forceFresh),
-      this.fetchGuanabaraLiveOffers(forceFresh),
-    ]);
-
     // Coleta pares únicos (chain, query) para evitar chamadas duplicadas
     const uniqueVtexJobs = new Map<string, { chain: (typeof VTEX_CHAINS)[number]; query: string }>();
     for (const prod of targetProducts) {
@@ -1560,7 +1554,15 @@ class RjSupermarketsLiveScraper {
     const vtexResultsByKey = new Map<string, VtexProduct[]>();
     const vtexChainSuccess = new Set<string>();
 
+    // Budget de tempo para responder sempre abaixo do limite de serverless (ex.: Vercel)
+    const isServerless = Boolean(process.env.VERCEL);
+    const softDeadlineMs = startTime + (isServerless ? 7800 : 15000);
+
     const tasks = Array.from(uniqueVtexJobs.entries()).map(([key, job]) => async () => {
+      if (Date.now() > softDeadlineMs) {
+        vtexResultsByKey.set(key, []);
+        return;
+      }
       const list = await this.fetchVtexQuery(job.chain.apiBase, job.query, forceFresh);
       vtexResultsByKey.set(key, list);
       if (list.length > 0) {
@@ -1568,7 +1570,12 @@ class RjSupermarketsLiveScraper {
       }
     });
 
-    await this.runWithConcurrency(tasks, 10);
+    // 1. Dispara TUDO em paralelo: Mundial GraphQL + Guanabara Encarte + fila VTEX (concorrência 16)
+    const [mundialRes, guanabaraRes] = await Promise.all([
+      this.fetchMundialLiveOffers(forceFresh),
+      this.fetchGuanabaraLiveOffers(forceFresh),
+      this.runWithConcurrency(tasks, 16),
+    ]);
 
     // Contadores de saúde por rede
     const matchedByChain: Record<string, number> = {};

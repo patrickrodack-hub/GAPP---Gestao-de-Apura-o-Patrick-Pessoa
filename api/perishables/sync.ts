@@ -2,20 +2,30 @@ import { perishablesTvPromoScraperService } from '../../src/services/perishables
 
 export default async function handler(req: any, res: any) {
   try {
-    const products = Array.isArray(req.body?.products) ? req.body.products : undefined;
+    let body: any = req.body;
+    if (typeof body === 'string' && body.trim()) {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        body = {};
+      }
+    }
+    body = body && typeof body === 'object' ? body : {};
+
+    const products = Array.isArray(body.products) ? body.products : undefined;
     const categoryId =
-      typeof req.body?.categoryId === 'string' && req.body.categoryId
-        ? req.body.categoryId
+      typeof body.categoryId === 'string' && body.categoryId
+        ? body.categoryId
         : typeof req.query?.categoryId === 'string' && req.query.categoryId
         ? req.query.categoryId
         : undefined;
     const flvSubdivision =
-      typeof req.body?.flvSubdivision === 'string' && req.body.flvSubdivision
-        ? req.body.flvSubdivision
+      typeof body.flvSubdivision === 'string' && body.flvSubdivision
+        ? body.flvSubdivision
         : typeof req.query?.flvSubdivision === 'string' && req.query.flvSubdivision
         ? req.query.flvSubdivision
         : undefined;
-    const forceFresh = req.body?.forceFresh !== false && req.query?.fresh !== 'false';
+    const forceFresh = body.forceFresh !== false && req.query?.fresh !== 'false';
 
     const data = await perishablesTvPromoScraperService.syncAllPerishablesRealTime(products, {
       categoryId,
