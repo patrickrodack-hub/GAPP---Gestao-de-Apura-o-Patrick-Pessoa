@@ -19,6 +19,7 @@ import type {
   YieldParams,
 } from '../types/erp.js';
 import {
+  BOX_MEAT_WEIGHTS_KG,
   DEFAULT_CUT_YIELD_WEIGHTS,
   DEFAULT_MESA_CARCASS_PERCENTS,
   DEFAULT_MESA_COST_FACTORS,
@@ -357,13 +358,19 @@ export function calculateStoreStockFromSheetRow(
   const acemPc = num(row.acemPecas);
   const peitoPc = num(row.peitoPecas);
   const musculoPc = num(row.musculoPecas);
+  const acemCx = num(row.acemCaixa);
+  const paletaCx = num(row.paletaCaixa);
+  const peitoCx = num(row.peitoCaixa);
   const camaraDiant = Math.round(num(row.camaraDianteiro));
 
   const paletaKg = Math.round(paletaPc * cutWeights.paleta);
   const acemKg = Math.round(acemPc * cutWeights.acem);
   const peitoKg = Math.round(peitoPc * cutWeights.peito);
   const musculoKg = Math.round(musculoPc * cutWeights.musculo);
-  const debonedDiantKg = paletaKg + acemKg + peitoKg + musculoKg;
+  const acemCxKg = Math.round(acemCx * BOX_MEAT_WEIGHTS_KG.acemCaixa);
+  const paletaCxKg = Math.round(paletaCx * BOX_MEAT_WEIGHTS_KG.paletaCaixa);
+  const peitoCxKg = Math.round(peitoCx * BOX_MEAT_WEIGHTS_KG.peitoCaixa);
+  const debonedDiantKg = paletaKg + acemKg + peitoKg + musculoKg + acemCxKg + paletaCxKg + peitoCxKg;
   const debonedDiantPc = Math.round(debonedDiantKg / Math.max(1, standards.dianteiro.standardWeightKg || 45));
   const diantTotalPc = camaraDiant + debonedDiantPc;
   const diantTotalKg = Math.round(camaraDiant * standards.dianteiro.standardWeightKg + debonedDiantKg);
@@ -380,6 +387,9 @@ export function calculateStoreStockFromSheetRow(
       `Acém: ${acemPc} pç (${acemKg} kg)`,
       `Peito: ${peitoPc} pç (${peitoKg} kg)`,
       `Músculo: ${musculoPc} pç (${musculoKg} kg)`,
+      ...(acemCx > 0 ? [`Acém Caixa: ${acemCx} cx (${acemCxKg} kg)`] : []),
+      ...(paletaCx > 0 ? [`Paleta Caixa: ${paletaCx} cx (${paletaCxKg} kg)`] : []),
+      ...(peitoCx > 0 ? [`Peito Caixa: ${peitoCx} cx (${peitoCxKg} kg)`] : []),
     ],
   };
 
@@ -388,13 +398,17 @@ export function calculateStoreStockFromSheetRow(
   const contraPc = num(row.contraFile !== undefined ? row.contraFile : row.contraFilePecas);
   const picanhaPc = num(row.picanha !== undefined ? row.picanha : row.picanhaPecas);
   const mignonPc = num(row.fileMignon !== undefined ? row.fileMignon : row.fileMignonPecas);
+  const alcatraCx = num(row.alcatraCaixa);
+  const contraCx = num(row.contraFileCaixa);
   const camaraAlc = Math.round(num(row.camaraAlcatrao));
 
   const alcatraKg = Math.round(alcatraPc * cutWeights.alcatra);
   const contraKg = Math.round(contraPc * cutWeights.contraFile);
   const picanhaKg = Math.round(picanhaPc * cutWeights.picanha);
   const mignonKg = Math.round(mignonPc * cutWeights.fileMignon);
-  const debonedAlcKg = alcatraKg + contraKg + picanhaKg + mignonKg;
+  const alcatraCxKg = Math.round(alcatraCx * BOX_MEAT_WEIGHTS_KG.alcatraCaixa);
+  const contraCxKg = Math.round(contraCx * BOX_MEAT_WEIGHTS_KG.contraFileCaixa);
+  const debonedAlcKg = alcatraKg + contraKg + picanhaKg + mignonKg + alcatraCxKg + contraCxKg;
   const debonedAlcPc = Math.round(debonedAlcKg / Math.max(1, standards.alcatrao.standardWeightKg || 22));
   const alcTotalPc = camaraAlc + debonedAlcPc;
   const alcTotalKg = Math.round(camaraAlc * standards.alcatrao.standardWeightKg + debonedAlcKg);
@@ -411,6 +425,8 @@ export function calculateStoreStockFromSheetRow(
       `Contra Filé: ${contraPc} (${contraKg} kg)`,
       `Picanha: ${picanhaPc} (${picanhaKg} kg)`,
       `Filé Mignon: ${mignonPc} (${mignonKg} kg)`,
+      ...(alcatraCx > 0 ? [`Alcatra Caixa: ${alcatraCx} cx (${alcatraCxKg} kg)`] : []),
+      ...(contraCx > 0 ? [`Contra Filé Caixa: ${contraCx} cx (${contraCxKg} kg)`] : []),
     ],
   };
 

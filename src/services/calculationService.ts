@@ -1,6 +1,14 @@
 import type { SheetRowData, Product, YieldAnalysisCuts, PrimaryDesmembramentoMesa, YieldParams } from '../types/erp.js';
 import { INITIAL_PRODUCTS } from '../data/initialData.js';
 
+export const BOX_MEAT_WEIGHTS_KG = {
+  alcatraCaixa: 23,
+  contraFileCaixa: 23,
+  acemCaixa: 25,
+  paletaCaixa: 25,
+  peitoCaixa: 25,
+} as const;
+
 export interface ColumnTotals {
   pedidoDianteiro: number;
   pedidoTraseiro: number;
@@ -58,6 +66,18 @@ export interface ColumnTotals {
   lagartoRedondoPecas: number;
   lagartoPlanoKg: number;
   lagartoPlanoPecas: number;
+
+  // CARNE EM CAIXA
+  alcatraCaixa: number;
+  alcatraCaixaKg: number;
+  contraFileCaixa: number;
+  contraFileCaixaKg: number;
+  acemCaixa: number;
+  acemCaixaKg: number;
+  paletaCaixa: number;
+  paletaCaixaKg: number;
+  peitoCaixa: number;
+  peitoCaixaKg: number;
 
   // CÂMARA / BALCÃO E DESOSSA
   bandaKg: number;
@@ -124,6 +144,16 @@ export function calculateSheetTotals(rows: SheetRowData[]): ColumnTotals {
     lagartoRedondoPecas: 0,
     lagartoPlanoKg: 0,
     lagartoPlanoPecas: 0,
+    alcatraCaixa: 0,
+    alcatraCaixaKg: 0,
+    contraFileCaixa: 0,
+    contraFileCaixaKg: 0,
+    acemCaixa: 0,
+    acemCaixaKg: 0,
+    paletaCaixa: 0,
+    paletaCaixaKg: 0,
+    peitoCaixa: 0,
+    peitoCaixaKg: 0,
     bandaKg: 0,
     bandaPecas: 0,
     bandaVenda: 0,
@@ -364,9 +394,24 @@ export function calculateSheetFooterRealMetrics(
   const camaraAlcatraoKg = Math.round(totals.camaraAlcatrao * alcatraoPieceKg);
   const camaraCostelaGauchaKg = Math.round(totals.camaraCostelaGaucha * costelaPieceKg);
 
-  const debonedDianteiroKg = Math.round(totals.paletaKg + totals.acemKg + totals.peitoKg + totals.musculoKg);
+  const debonedDianteiroKg = Math.round(
+    totals.paletaKg +
+      totals.acemKg +
+      totals.peitoKg +
+      totals.musculoKg +
+      totals.acemCaixaKg +
+      totals.paletaCaixaKg +
+      totals.peitoCaixaKg
+  );
   const debonedCoxaoKg = Math.round(totals.chaKg + totals.patinhoKg + totals.lagartoRedondoKg + totals.lagartoPlanoKg);
-  const debonedAlcatraoKg = Math.round(totals.alcatraKg + totals.contraFileKg + totals.picanhaKg + totals.fileMignonKg);
+  const debonedAlcatraoKg = Math.round(
+    totals.alcatraKg +
+      totals.contraFileKg +
+      totals.picanhaKg +
+      totals.fileMignonKg +
+      totals.alcatraCaixaKg +
+      totals.contraFileCaixaKg
+  );
 
   const pedidoDianteiroKg = camaraDianteiroKg + debonedDianteiroKg;
   const pedidoTraseiroKg = camaraTraseiroKg;
@@ -479,6 +524,22 @@ export function recalculateRowOrderFormulas(
   cutWeights: CutYieldWeights = DEFAULT_CUT_YIELD_WEIGHTS,
   desossaCarcassDivisor?: number
 ): SheetRowData {
+  // 0. --- CARNE EM CAIXA (Alcatra/Contra Filé = 23kg/cx; Acém/Paleta/Peito = 25kg/cx) ---
+  const alcatraCaixa = Math.round(Number(row.alcatraCaixa) || 0);
+  const alcatraCaixaKg = Math.round(alcatraCaixa * BOX_MEAT_WEIGHTS_KG.alcatraCaixa);
+
+  const contraFileCaixa = Math.round(Number(row.contraFileCaixa) || 0);
+  const contraFileCaixaKg = Math.round(contraFileCaixa * BOX_MEAT_WEIGHTS_KG.contraFileCaixa);
+
+  const acemCaixa = Math.round(Number(row.acemCaixa) || 0);
+  const acemCaixaKg = Math.round(acemCaixa * BOX_MEAT_WEIGHTS_KG.acemCaixa);
+
+  const paletaCaixa = Math.round(Number(row.paletaCaixa) || 0);
+  const paletaCaixaKg = Math.round(paletaCaixa * BOX_MEAT_WEIGHTS_KG.paletaCaixa);
+
+  const peitoCaixa = Math.round(Number(row.peitoCaixa) || 0);
+  const peitoCaixaKg = Math.round(peitoCaixa * BOX_MEAT_WEIGHTS_KG.peitoCaixa);
+
   // 1. --- BALCAO / CAMARA / DESOSSA (NOBRES / ALCATRÃO) ---
   const fileMignonPecas = Number(
     row.fileMignon !== undefined ? row.fileMignon : (row.fileMignonPecas !== undefined ? row.fileMignonPecas : 0)
@@ -500,8 +561,8 @@ export function recalculateRowOrderFormulas(
   ) || 0;
   const contraFileKg = Math.round(contraFilePecas * cutWeights.contraFile);
 
-  // Na coluna total de “Tot. Alcatrão” é a soma das colunas (file mignon kg + alcatra kg + picanha kg + contra file kg) dividido por 22
-  const sumAlcatraoKg = fileMignonKg + alcatraKg + picanhaKg + contraFileKg;
+  // Na coluna total de “Tot. Alcatrão” é a soma das colunas (file mignon kg + alcatra kg + picanha kg + contra file kg + alcatra caixa kg + contra filé caixa kg) dividido por 22
+  const sumAlcatraoKg = fileMignonKg + alcatraKg + picanhaKg + contraFileKg + alcatraCaixaKg + contraFileCaixaKg;
   const totalAlcatrao = Math.round(sumAlcatraoKg / 22);
 
   // 2. --- BALCAO DE DESOSSA (DIANTEIRO) ---
@@ -517,8 +578,8 @@ export function recalculateRowOrderFormulas(
   const musculoPecas = Number(row.musculoPecas) || 0;
   const musculoKg = Math.round(musculoPecas * cutWeights.musculo);
 
-  // Coluna total de dianteiro é a soma das colunas (paleta kg + acem kg + peito kg + musculo kg) dividido por 35
-  const sumDianteiroKg = paletaKg + acemKg + peitoKg + musculoKg;
+  // Coluna total de dianteiro é a soma das colunas (paleta kg + acem kg + peito kg + musculo kg + acem caixa kg + paleta caixa kg + peito caixa kg) dividido por 35
+  const sumDianteiroKg = paletaKg + acemKg + peitoKg + musculoKg + acemCaixaKg + paletaCaixaKg + peitoCaixaKg;
   const totalDianteiro = Math.round(sumDianteiroKg / 35);
 
   // 3. --- BALCAO DE DESOSSA (TRASEIRO) ---
@@ -655,6 +716,18 @@ export function recalculateRowOrderFormulas(
     lagartoPlanoPecas,
     lagartoPlanoKg,
     totalCoxao,
+
+    // CARNE EM CAIXA
+    alcatraCaixa,
+    alcatraCaixaKg,
+    contraFileCaixa,
+    contraFileCaixaKg,
+    acemCaixa,
+    acemCaixaKg,
+    paletaCaixa,
+    paletaCaixaKg,
+    peitoCaixa,
+    peitoCaixaKg,
 
     // CÂMARA / BALCÃO E DESOSSA (SUÍNO / BANDA)
     bandaKg,

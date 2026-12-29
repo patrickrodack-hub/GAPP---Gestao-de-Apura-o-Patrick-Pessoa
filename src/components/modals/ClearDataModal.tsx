@@ -39,6 +39,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
     nobles: true,        // Nobres (Alcatra, Contra Filé, Picanha, Mignon)
     dianteiro: true,    // Balcão Dianteiro (Paleta, Acém, Peito, Músculo)
     coxao: true,        // Balcão Traseiro (Chã, Patinho, Lagartos)
+    carneCaixa: true,   // Carne em Caixa (Alcatra, Contra Filé, Acém, Paleta, Peito)
     suino: true,        // Suíno / Banda
   });
 
@@ -55,6 +56,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
       nobles: val,
       dianteiro: val,
       coxao: val,
+      carneCaixa: val,
       suino: val,
     });
   };
@@ -127,6 +129,18 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
           lagartoRedondoPecas: 0,
           lagartoPlanoKg: 0,
           lagartoPlanoPecas: 0,
+
+          // CARNE EM CAIXA
+          alcatraCaixa: 0,
+          alcatraCaixaKg: 0,
+          contraFileCaixa: 0,
+          contraFileCaixaKg: 0,
+          acemCaixa: 0,
+          acemCaixaKg: 0,
+          paletaCaixa: 0,
+          paletaCaixaKg: 0,
+          peitoCaixa: 0,
+          peitoCaixaKg: 0,
 
           // SUÍNO
           bandaKg: 0,
@@ -209,6 +223,19 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
           r.lagartoRedondoPecas = 0;
           r.lagartoPlanoKg = 0;
           r.lagartoPlanoPecas = 0;
+        }
+
+        if (clearSections.carneCaixa) {
+          r.alcatraCaixa = 0;
+          r.alcatraCaixaKg = 0;
+          r.contraFileCaixa = 0;
+          r.contraFileCaixaKg = 0;
+          r.acemCaixa = 0;
+          r.acemCaixaKg = 0;
+          r.paletaCaixa = 0;
+          r.paletaCaixaKg = 0;
+          r.peitoCaixa = 0;
+          r.peitoCaixaKg = 0;
         }
 
         if (clearSections.suino) {
@@ -295,7 +322,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
                     Atenção: Zerar todos os lançamentos
                   </h4>
                   <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
-                    Esta ação irá <strong>zerar todos os valores numéricos</strong> das 16 lojas em todas as colunas (Pedidos, Vendas, Câmara, Nobres, Desossa Dianteiro, Coxão e Suíno).
+                    Esta ação irá <strong>zerar todos os valores numéricos</strong> das 16 lojas em todas as colunas (Pedidos, Vendas, Câmara, Nobres, Desossa Dianteiro, Coxão, Carne em Caixa e Suíno).
                   </p>
                   <p className="text-xs text-rose-700 dark:text-rose-300">
                     • A lista das lojas e a estrutura da planilha serão <strong>preservadas</strong>.
@@ -452,7 +479,31 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
                   )}
                 </div>
 
-                {/* 6. Suíno */}
+                {/* 6. Carne em Caixa */}
+                <div
+                  onClick={() => toggleSection('carneCaixa')}
+                  className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
+                    clearSections.carneCaixa
+                      ? 'bg-orange-50 dark:bg-orange-950/40 border-orange-300 dark:border-orange-800'
+                      : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-70'
+                  }`}
+                >
+                  <div>
+                    <div className="font-semibold text-slate-900 dark:text-white text-xs">
+                      6. Carne em Caixa
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Alcatra/C.Filé (23kg), Acém/Paleta/Peito (25kg)
+                    </div>
+                  </div>
+                  {clearSections.carneCaixa ? (
+                    <CheckSquare className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  ) : (
+                    <Square className="w-4 h-4 text-slate-400" />
+                  )}
+                </div>
+
+                {/* 7. Suíno */}
                 <div
                   onClick={() => toggleSection('suino')}
                   className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
@@ -463,7 +514,7 @@ export const ClearDataModal: React.FC<ClearDataModalProps> = ({
                 >
                   <div>
                     <div className="font-semibold text-slate-900 dark:text-white text-xs">
-                      6. Suíno / Banda
+                      7. Suíno / Banda
                     </div>
                     <div className="text-[11px] text-slate-500">
                       Banda Pç, Venda, Pedido, Cost., Pernil

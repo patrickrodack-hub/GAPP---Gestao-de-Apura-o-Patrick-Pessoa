@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { SheetRowData, Store, StockLaunchRecord, PortalLockConfig } from '../../types/erp';
 import { 
+  BOX_MEAT_WEIGHTS_KG,
   recalculateRowOrderFormulas, 
   CutYieldWeights, 
   getCutYieldWeightsFromSimulation,
@@ -40,7 +41,8 @@ import {
   Globe,
   ExternalLink,
   Send,
-  Share2
+  Share2,
+  Package
 } from 'lucide-react';
 import { PortalLaunchHistory } from './PortalLaunchHistory';
 import { PortalTheme } from './MobileStockPortal';
@@ -74,7 +76,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
   onToggleFullscreen,
   portalLockConfig
 }) => {
-  const [activeSection, setActiveSection] = useState<'bovina_camara' | 'bovina_desossa' | 'suina_desossa'>('bovina_camara');
+  const [activeSection, setActiveSection] = useState<'bovina_camara' | 'bovina_desossa' | 'carne_caixa' | 'suina_desossa'>('bovina_camara');
   const [subSection, setSubSection] = useState<'nobres' | 'dianteiro' | 'traseiro'>('nobres');
   const [launchNotes, setLaunchNotes] = useState('');
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -99,7 +101,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
   const [recebeuBoiHoje, setRecebeuBoiHoje] = useState<boolean | null>(initialRow.recebeuBoiHoje ?? null);
 
   // Rastreamento obrigatório de navegação pelas abas antes de liberar o salvamento
-  const [visitedMainSections, setVisitedMainSections] = useState<Set<'bovina_camara' | 'bovina_desossa' | 'suina_desossa'>>(
+  const [visitedMainSections, setVisitedMainSections] = useState<Set<'bovina_camara' | 'bovina_desossa' | 'carne_caixa' | 'suina_desossa'>>(
     new Set(['bovina_camara'])
   );
   const [visitedSubSections, setVisitedSubSections] = useState<Set<'nobres' | 'dianteiro' | 'traseiro'>>(
@@ -127,7 +129,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
   const [savedSummaryMsg, setSavedSummaryMsg] = useState<string>('');
 
   // Funções de navegação com marcação de visita
-  const handleSelectMainSection = (section: 'bovina_camara' | 'bovina_desossa' | 'suina_desossa') => {
+  const handleSelectMainSection = (section: 'bovina_camara' | 'bovina_desossa' | 'carne_caixa' | 'suina_desossa') => {
     setActiveSection(section);
     setVisitedMainSections(prev => new Set(prev).add(section));
     if (section === 'bovina_desossa') {
@@ -194,6 +196,16 @@ export const PortalForm: React.FC<PortalFormProps> = ({
       lagartoRedondoPecas: 0,
       lagartoPlanoKg: 0,
       lagartoPlanoPecas: 0,
+      alcatraCaixa: 0,
+      alcatraCaixaKg: 0,
+      contraFileCaixa: 0,
+      contraFileCaixaKg: 0,
+      acemCaixa: 0,
+      acemCaixaKg: 0,
+      paletaCaixa: 0,
+      paletaCaixaKg: 0,
+      peitoCaixa: 0,
+      peitoCaixaKg: 0,
       bandaKg: 0,
       bandaPecas: 0,
       costelaSuinaPecas: 0,
@@ -224,8 +236,11 @@ export const PortalForm: React.FC<PortalFormProps> = ({
     if (!visitedMainSections.has('bovina_desossa')) {
       missing.push('Aba "2. Desossa Balcão"');
     }
+    if (!visitedMainSections.has('carne_caixa')) {
+      missing.push('Aba "3. Carne em Caixa" (Alcatra, Contra Filé, Acém, Paleta, Peito)');
+    }
     if (!visitedMainSections.has('suina_desossa')) {
-      missing.push('Aba "3. Suína / Banda" (Estoque suíno e balcão)');
+      missing.push('Aba "4. Suína / Banda" (Estoque suíno e balcão)');
     }
 
     // 3. Verifica sub-abas obrigatórias de Desossa Balcão
@@ -273,11 +288,13 @@ export const PortalForm: React.FC<PortalFormProps> = ({
                        finalRow.alcatra + finalRow.contraFile + finalRow.picanha + finalRow.fileMignon + finalRow.costelaCong +
                        finalRow.paletaPecas + finalRow.acemPecas + finalRow.peitoPecas + finalRow.musculoPecas +
                        finalRow.chaPecas + finalRow.patinhoPecas + finalRow.lagartoRedondoPecas + finalRow.lagartoPlanoPecas +
+                       (finalRow.alcatraCaixa || 0) + (finalRow.contraFileCaixa || 0) + (finalRow.acemCaixa || 0) + (finalRow.paletaCaixa || 0) + (finalRow.peitoCaixa || 0) +
                        finalRow.bandaPecas + finalRow.costelaSuinaPecas + finalRow.pernilPecas;
 
     const totalKg = (finalRow.alcatraKg || 0) + (finalRow.contraFileKg || 0) + (finalRow.picanhaKg || 0) + (finalRow.fileMignonKg || 0) +
                     (finalRow.paletaKg || 0) + (finalRow.acemKg || 0) + (finalRow.peitoKg || 0) + (finalRow.musculoKg || 0) +
                     (finalRow.chaKg || 0) + (finalRow.patinhoKg || 0) + (finalRow.lagartoRedondoKg || 0) + (finalRow.lagartoPlanoKg || 0) +
+                    (finalRow.alcatraCaixaKg || 0) + (finalRow.contraFileCaixaKg || 0) + (finalRow.acemCaixaKg || 0) + (finalRow.paletaCaixaKg || 0) + (finalRow.peitoCaixaKg || 0) +
                     (finalRow.bandaKg || 0) + (finalRow.camaraDianteiro * 60) + (finalRow.camaraTraseiro * 60);
 
     const now = new Date();
@@ -356,6 +373,9 @@ export const PortalForm: React.FC<PortalFormProps> = ({
     if (tabName.includes('Bovina Câm')) {
       setActiveSection('bovina_camara');
       setVisitedMainSections(prev => new Set(prev).add('bovina_camara'));
+    } else if (tabName.includes('Carne em Caixa')) {
+      setActiveSection('carne_caixa');
+      setVisitedMainSections(prev => new Set(prev).add('carne_caixa'));
     } else if (tabName.includes('Suína')) {
       setActiveSection('suina_desossa');
       setVisitedMainSections(prev => new Set(prev).add('suina_desossa'));
@@ -386,7 +406,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
       if (record.recebeuBoiHoje !== undefined) setRecebeuBoiHoje(record.recebeuBoiHoje);
       if (record.notes) setLaunchNotes(record.notes);
       // Marca todas as abas como visitadas ao restaurar
-      setVisitedMainSections(new Set(['bovina_camara', 'bovina_desossa', 'suina_desossa']));
+      setVisitedMainSections(new Set(['bovina_camara', 'bovina_desossa', 'carne_caixa', 'suina_desossa']));
       setVisitedSubSections(new Set(['nobres', 'dianteiro', 'traseiro']));
       setSavedSummaryMsg(`Dados do lançamento de ${record.date} carregados no formulário!`);
       setIsSavedToast(true);
@@ -396,10 +416,13 @@ export const PortalForm: React.FC<PortalFormProps> = ({
 
   // Totais rápidos da contagem atual
   const totalCamaraPecas = draft.camaraDianteiro + draft.somaDoTraseiro + draft.camaraCostelaGaucha;
+  const totalCaixas = (draft.alcatraCaixa || 0) + (draft.contraFileCaixa || 0) + (draft.acemCaixa || 0) + (draft.paletaCaixa || 0) + (draft.peitoCaixa || 0);
+  const totalCaixasKg = (draft.alcatraCaixaKg || 0) + (draft.contraFileCaixaKg || 0) + (draft.acemCaixaKg || 0) + (draft.paletaCaixaKg || 0) + (draft.peitoCaixaKg || 0);
 
   // Status de visitas
   const isCamaraVisited = visitedMainSections.has('bovina_camara');
   const isDesossaVisited = visitedMainSections.has('bovina_desossa') && visitedSubSections.size === 3;
+  const isCarneCaixaVisited = visitedMainSections.has('carne_caixa');
   const isSuinaVisited = visitedMainSections.has('suina_desossa');
 
   return (
@@ -524,7 +547,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
 
       {/* Main Section Navigation Pills com Indicadores de Visita Obrigatória */}
       <div className="px-4 pt-3 pb-2 bg-slate-100/70 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800/80 sticky top-[53px] z-20 backdrop-blur-md transition-colors">
-        <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] font-bold">
           {/* 1. CARNE BOVINA CÂMARA */}
           <button
             type="button"
@@ -569,7 +592,28 @@ export const PortalForm: React.FC<PortalFormProps> = ({
             <span className="leading-tight text-center truncate w-full text-[10px] sm:text-[11px]">2. Desossa Balcão</span>
           </button>
 
-          {/* 3. SUÍNA DESOSSA */}
+          {/* 3. CARNE EM CAIXA */}
+          <button
+            type="button"
+            onClick={() => handleSelectMainSection('carne_caixa')}
+            className={`py-2 px-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
+              activeSection === 'carne_caixa'
+                ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-md font-extrabold ring-2 ring-orange-400/40'
+                : 'bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-transparent shadow-2xs'
+            }`}
+          >
+            <div className="flex items-center gap-1">
+              <Package className="w-3.5 h-3.5" />
+              {isCarneCaixaVisited ? (
+                <span className="text-[10px] font-extrabold px-1 rounded-full bg-emerald-500 text-white leading-none">✓</span>
+              ) : (
+                <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+              )}
+            </div>
+            <span className="leading-tight text-center truncate w-full text-[10px] sm:text-[11px]">3. Carne Caixa</span>
+          </button>
+
+          {/* 4. SUÍNA DESOSSA */}
           <button
             type="button"
             onClick={() => handleSelectMainSection('suina_desossa')}
@@ -587,7 +631,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
               )}
             </div>
-            <span className="leading-tight text-center truncate w-full text-[10px] sm:text-[11px]">3. Suína / Banda</span>
+            <span className="leading-tight text-center truncate w-full text-[10px] sm:text-[11px]">4. Suína / Banda</span>
           </button>
         </div>
 
@@ -973,7 +1017,77 @@ export const PortalForm: React.FC<PortalFormProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* SEÇÃO 3: SUÍNA / BANDA (SEM O CARD VENDA ESTIMADA, CONFORME IMAGEM) */}
+        {/* SEÇÃO 3: CARNE EM CAIXA (23KG / 25KG POR CAIXA) */}
+        {/* ========================================================================= */}
+        {activeSection === 'carne_caixa' && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-2xl bg-orange-500/10 dark:bg-orange-500/15 border border-orange-500/25 flex items-center justify-between shadow-2xs">
+              <div>
+                <h3 className="text-xs font-extrabold uppercase text-orange-800 dark:text-orange-300 tracking-wider">
+                  Carne em Caixa (Estoque Fechado)
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Alcatra e C. Filé = 23kg/cx • Acém, Paleta e Peito = 25kg/cx
+                </p>
+              </div>
+              <span className="text-xs font-mono font-bold px-2 py-1 rounded-lg bg-orange-500/20 text-orange-800 dark:text-orange-300 border border-orange-500/30 whitespace-nowrap">
+                {totalCaixas} cx ({totalCaixasKg.toLocaleString('pt-BR')} kg)
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <MobileCutCard
+                title="Alcatra Caixa"
+                subtitle={`Peso calculado: ${(draft.alcatraCaixaKg || 0).toLocaleString('pt-BR')} kg (${BOX_MEAT_WEIGHTS_KG.alcatraCaixa}kg/cx • soma em Alcatrão)`}
+                unit="cx"
+                value={draft.alcatraCaixa || 0}
+                onChange={(val) => handleFieldChange('alcatraCaixa', val)}
+                onAdjust={(delta) => handleAdjustValue('alcatraCaixa', delta)}
+                isSpecial
+              />
+
+              <MobileCutCard
+                title="Contra Filé Caixa"
+                subtitle={`Peso calculado: ${(draft.contraFileCaixaKg || 0).toLocaleString('pt-BR')} kg (${BOX_MEAT_WEIGHTS_KG.contraFileCaixa}kg/cx • soma em Alcatrão)`}
+                unit="cx"
+                value={draft.contraFileCaixa || 0}
+                onChange={(val) => handleFieldChange('contraFileCaixa', val)}
+                onAdjust={(delta) => handleAdjustValue('contraFileCaixa', delta)}
+                isSpecial
+              />
+
+              <MobileCutCard
+                title="Acém Caixa"
+                subtitle={`Peso calculado: ${(draft.acemCaixaKg || 0).toLocaleString('pt-BR')} kg (${BOX_MEAT_WEIGHTS_KG.acemCaixa}kg/cx • soma em Dianteiro)`}
+                unit="cx"
+                value={draft.acemCaixa || 0}
+                onChange={(val) => handleFieldChange('acemCaixa', val)}
+                onAdjust={(delta) => handleAdjustValue('acemCaixa', delta)}
+              />
+
+              <MobileCutCard
+                title="Paleta Caixa"
+                subtitle={`Peso calculado: ${(draft.paletaCaixaKg || 0).toLocaleString('pt-BR')} kg (${BOX_MEAT_WEIGHTS_KG.paletaCaixa}kg/cx • soma em Dianteiro)`}
+                unit="cx"
+                value={draft.paletaCaixa || 0}
+                onChange={(val) => handleFieldChange('paletaCaixa', val)}
+                onAdjust={(delta) => handleAdjustValue('paletaCaixa', delta)}
+              />
+
+              <MobileCutCard
+                title="Peito Caixa"
+                subtitle={`Peso calculado: ${(draft.peitoCaixaKg || 0).toLocaleString('pt-BR')} kg (${BOX_MEAT_WEIGHTS_KG.peitoCaixa}kg/cx • soma em Dianteiro)`}
+                unit="cx"
+                value={draft.peitoCaixa || 0}
+                onChange={(val) => handleFieldChange('peitoCaixa', val)}
+                onAdjust={(delta) => handleAdjustValue('peitoCaixa', delta)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* SEÇÃO 4: SUÍNA / BANDA (SEM O CARD VENDA ESTIMADA, CONFORME IMAGEM) */}
         {/* ========================================================================= */}
         {activeSection === 'suina_desossa' && (
           <div className="space-y-4">
@@ -1104,7 +1218,7 @@ export const PortalForm: React.FC<PortalFormProps> = ({
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              O salvamento só é liberado após você ter navegado e conferido todas as áreas de lançamento (<strong>"Nobres"</strong>, <strong>"Dianteiro"</strong>, <strong>"Traseiro"</strong>, <strong>"1. Bovina Câm."</strong>, <strong>"2. Desossa Balcão"</strong> e <strong>"3. Suína / Banda"</strong>). Isso garante que você não esqueça de passar por nenhuma dessas abas.
+              O salvamento só é liberado após você ter navegado e conferido todas as áreas de lançamento (<strong>"Nobres"</strong>, <strong>"Dianteiro"</strong>, <strong>"Traseiro"</strong>, <strong>"1. Bovina Câm."</strong>, <strong>"2. Desossa Balcão"</strong>, <strong>"3. Carne Caixa"</strong> e <strong>"4. Suína / Banda"</strong>). Isso garante que você não esqueça de passar por nenhuma dessas abas.
             </p>
 
             <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-1.5">

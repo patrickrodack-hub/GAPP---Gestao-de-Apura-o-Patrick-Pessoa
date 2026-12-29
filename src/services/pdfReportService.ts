@@ -515,6 +515,7 @@ export class PdfReportService {
         { content: 'BALCÃO / CÂMARA / DESOSSA (NOBRES)', colSpan: 5, styles: { fillColor: [209, 250, 229], textColor: [6, 95, 70], fontStyle: 'bold', halign: 'center' } },
         { content: 'BALCÃO DESOSSA (DIANTEIRO)', colSpan: 4, styles: { fillColor: [243, 232, 255], textColor: [107, 33, 168], fontStyle: 'bold', halign: 'center' } },
         { content: 'BALCÃO DESOSSA (TRASEIRO)', colSpan: 4, styles: { fillColor: [255, 228, 230], textColor: [159, 18, 57], fontStyle: 'bold', halign: 'center' } },
+        { content: 'CARNE EM CAIXA', colSpan: 5, styles: { fillColor: [255, 237, 213], textColor: [154, 52, 18], fontStyle: 'bold', halign: 'center' } },
         { content: 'CÂMARA / SUÍNO', colSpan: 6, styles: { fillColor: [204, 251, 241], textColor: [17, 94, 89], fontStyle: 'bold', halign: 'center' } }
       ],
       [
@@ -557,6 +558,13 @@ export class PdfReportService {
         { content: 'Pat.Pç', styles: { fillColor: [255, 241, 242] } },
         { content: 'LagR.Pç', styles: { fillColor: [255, 241, 242] } },
         { content: 'LagP.Pç', styles: { fillColor: [255, 241, 242] } },
+
+        // Carne em Caixa (23kg / 25kg)
+        { content: 'Alc.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'CF.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'Acé.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'Pal.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'Pei.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
 
         // Suíno
         { content: 'Banda.Pç', styles: { fillColor: [240, 253, 250] } },
@@ -613,6 +621,13 @@ export class PdfReportService {
         r.lagartoRedondoPecas || 0,
         r.lagartoPlanoPecas || 0,
 
+        // Carne em Caixa (5)
+        r.alcatraCaixa || 0,
+        r.contraFileCaixa || 0,
+        r.acemCaixa || 0,
+        r.paletaCaixa || 0,
+        r.peitoCaixa || 0,
+
         // Suíno (6)
         r.bandaPecas || 0,
         r.bandaVenda || 0,
@@ -643,6 +658,7 @@ export class PdfReportService {
         totals.alcatra, totals.contraFile, totals.picanha, totals.fileMignon, totals.costelaCong,
         totals.paletaPecas, totals.acemPecas, totals.peitoPecas, totals.musculoPecas,
         totals.chaPecas, totals.patinhoPecas, totals.lagartoRedondoPecas, totals.lagartoPlanoPecas,
+        totals.alcatraCaixa, totals.contraFileCaixa, totals.acemCaixa, totals.paletaCaixa, totals.peitoCaixa,
         totals.bandaPecas, totals.bandaVenda, Math.round(totals.bandaSugestao),
         { content: totals.bandaPedido, styles: { fontStyle: 'bold', textColor: [17, 94, 89] } },
         totals.costelaSuinaPecas, totals.pernilPecas
@@ -679,11 +695,16 @@ export class PdfReportService {
         Math.round(totals.patinhoKg).toLocaleString('pt-BR'),
         Math.round(totals.lagartoRedondoKg).toLocaleString('pt-BR'),
         Math.round(totals.lagartoPlanoKg).toLocaleString('pt-BR'),
+        Math.round(totals.alcatraCaixaKg).toLocaleString('pt-BR'),
+        Math.round(totals.contraFileCaixaKg).toLocaleString('pt-BR'),
+        Math.round(totals.acemCaixaKg).toLocaleString('pt-BR'),
+        Math.round(totals.paletaCaixaKg).toLocaleString('pt-BR'),
+        Math.round(totals.peitoCaixaKg).toLocaleString('pt-BR'),
         '-', '-', '-', footerMetrics.bandaPedidoKg.toLocaleString('pt-BR'), '-', '-'
       ],
       [
         { content: 'TOTAL GERAL R$', styles: { fontStyle: 'bold', halign: 'left', fillColor: [167, 243, 208], textColor: [6, 95, 70] } },
-        { content: `Total Real do Pedido (${desossaLabel} ${footerMetrics.effectiveDesossaWeight}kg • ${footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg): ${formatCurrencyBRL(footerMetrics.totalGeralR$)} (Consolidado ${rows.length} Lojas)`, colSpan: 36, styles: { halign: 'right', fontStyle: 'bold', fillColor: [209, 250, 229], textColor: [6, 95, 70] } }
+        { content: `Total Real do Pedido (${desossaLabel} ${footerMetrics.effectiveDesossaWeight}kg • ${footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg): ${formatCurrencyBRL(footerMetrics.totalGeralR$)} (Consolidado ${rows.length} Lojas)`, colSpan: 41, styles: { halign: 'right', fontStyle: 'bold', fillColor: [209, 250, 229], textColor: [6, 95, 70] } }
       ]
     ];
 
@@ -793,7 +814,8 @@ export class PdfReportService {
         { content: 'BALCÃO / CÂMARA / DESOSSA (NOBRES)', colSpan: 5, styles: { fillColor: [209, 250, 229], textColor: [6, 95, 70], fontStyle: 'bold', halign: 'center' } },
         { content: 'BALCÃO DESOSSA (DIANTEIRO)', colSpan: 4, styles: { fillColor: [243, 232, 255], textColor: [107, 33, 168], fontStyle: 'bold', halign: 'center' } },
         { content: 'BALCÃO DESOSSA (TRASEIRO)', colSpan: 4, styles: { fillColor: [255, 228, 230], textColor: [159, 18, 57], fontStyle: 'bold', halign: 'center' } },
-        { content: 'CÂMARA / SUÍNO', colSpan: 6, styles: { fillColor: [204, 251, 241], textColor: [17, 94, 89], fontStyle: 'bold', halign: 'center' } }
+        { content: 'CARNE EM CAIXA', colSpan: 5, styles: { fillColor: [255, 237, 213], textColor: [154, 52, 18], fontStyle: 'bold', halign: 'center' } },
+        { content: 'CÂMARA / SUÍNO', colSpan: 7, styles: { fillColor: [204, 251, 241], textColor: [17, 94, 89], fontStyle: 'bold', halign: 'center' } }
       ],
       [
         { content: 'Diant', styles: { fillColor: [239, 246, 255] } },
@@ -824,6 +846,11 @@ export class PdfReportService {
         { content: 'Pat.Pç', styles: { fillColor: [255, 241, 242] } },
         { content: 'LagR.Pç', styles: { fillColor: [255, 241, 242] } },
         { content: 'LagP.Pç', styles: { fillColor: [255, 241, 242] } },
+        { content: 'Alc.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'CF.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'Acé.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'Pal.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
+        { content: 'Pei.Cx', styles: { fillColor: [255, 247, 237], textColor: [154, 52, 18] } },
         { content: 'B.Kg', styles: { fillColor: [204, 251, 241] } },
         { content: 'B.Pç', styles: { fillColor: [204, 251, 241] } },
         { content: 'B.Vda', styles: { fillColor: [204, 251, 241] } },
@@ -846,6 +873,7 @@ export class PdfReportService {
         r.alcatra, r.contraFile, r.picanha, r.fileMignon, r.costelaCong,
         r.paletaPecas, r.acemPecas, r.peitoPecas, r.musculoPecas,
         r.chaPecas, r.patinhoPecas, r.lagartoRedondoPecas, r.lagartoPlanoPecas,
+        r.alcatraCaixa || 0, r.contraFileCaixa || 0, r.acemCaixa || 0, r.paletaCaixa || 0, r.peitoCaixa || 0,
         r.bandaKg, r.bandaPecas, r.bandaVenda, r.bandaSugestao, r.bandaPedido, r.costelaSuinaPecas, r.pernilPecas
       ];
     });
@@ -863,6 +891,7 @@ export class PdfReportService {
         totals.alcatra, totals.contraFile, totals.picanha, totals.fileMignon, totals.costelaCong,
         totals.paletaPecas, totals.acemPecas, totals.peitoPecas, totals.musculoPecas,
         totals.chaPecas, totals.patinhoPecas, totals.lagartoRedondoPecas, totals.lagartoPlanoPecas,
+        totals.alcatraCaixa, totals.contraFileCaixa, totals.acemCaixa, totals.paletaCaixa, totals.peitoCaixa,
         totals.bandaKg, totals.bandaPecas, totals.bandaVenda, totals.bandaSugestao, totals.bandaPedido, totals.costelaSuinaPecas, totals.pernilPecas
       ],
       [
@@ -873,11 +902,12 @@ export class PdfReportService {
         Math.round(totals.alcatraKg), Math.round(totals.contraFileKg), Math.round(totals.picanhaKg), Math.round(totals.fileMignonKg), footerMetrics.costelaCongKg,
         Math.round(totals.paletaKg), Math.round(totals.acemKg), Math.round(totals.peitoKg), Math.round(totals.musculoKg),
         Math.round(totals.chaKg), Math.round(totals.patinhoKg), Math.round(totals.lagartoRedondoKg), Math.round(totals.lagartoPlanoKg),
-        '-', '-', '-', footerMetrics.bandaPedidoKg, '-', '-'
+        Math.round(totals.alcatraCaixaKg), Math.round(totals.contraFileCaixaKg), Math.round(totals.acemCaixaKg), Math.round(totals.paletaCaixaKg), Math.round(totals.peitoCaixaKg),
+        '-', '-', '-', '-', footerMetrics.bandaPedidoKg, '-', '-'
       ],
       [
         { content: 'TOTAL GERAL R$', styles: { fontStyle: 'bold', halign: 'left', fillColor: [167, 243, 208], textColor: [6, 95, 70] } },
-        { content: `Total Real do Pedido (${desossaLabel} ${footerMetrics.effectiveDesossaWeight}kg • ${footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg): ${formatCurrencyBRL(footerMetrics.totalGeralR$)} (Consolidado ${rows.length} Lojas)`, colSpan: 34, styles: { halign: 'right', fontStyle: 'bold', fillColor: [209, 250, 229], textColor: [6, 95, 70] } }
+        { content: `Total Real do Pedido (${desossaLabel} ${footerMetrics.effectiveDesossaWeight}kg • ${footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg): ${formatCurrencyBRL(footerMetrics.totalGeralR$)} (Consolidado ${rows.length} Lojas)`, colSpan: 40, styles: { halign: 'right', fontStyle: 'bold', fillColor: [209, 250, 229], textColor: [6, 95, 70] } }
       ]
     ];
 

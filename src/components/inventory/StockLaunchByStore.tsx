@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SheetRowData, Store } from '../../types/erp';
 import { 
+  BOX_MEAT_WEIGHTS_KG,
   recalculateRowOrderFormulas, 
   getCutYieldWeightsFromSimulation,
   getEffectiveDesossaCarcassWeight,
@@ -25,7 +26,8 @@ import {
   Check,
   X,
   Trash2,
-  Eraser
+  Eraser,
+  Package
 } from 'lucide-react';
 import { ClearAllStoresConfirmModal } from '../modals/ClearAllStoresConfirmModal';
 import { INITIAL_SHEET_ROWS } from '../../data/initialData';
@@ -100,6 +102,7 @@ export const StockLaunchByStore: React.FC<StockLaunchByStoreProps> = ({
       const counterPieces = (row.alcatra || 0) + (row.contraFile || 0) + (row.picanha || 0) + (row.fileMignon || 0) + (row.costelaCong || 0) +
                             (row.paletaPecas || 0) + (row.acemPecas || 0) + (row.peitoPecas || 0) + (row.musculoPecas || 0) +
                             (row.chaPecas || 0) + (row.patinhoPecas || 0) + (row.lagartoRedondoPecas || 0) + (row.lagartoPlanoPecas || 0) +
+                            (row.alcatraCaixa || 0) + (row.contraFileCaixa || 0) + (row.acemCaixa || 0) + (row.paletaCaixa || 0) + (row.peitoCaixa || 0) +
                             (row.bandaPecas || 0) + (row.costelaSuinaPecas || 0) + (row.pernilPecas || 0);
       if (chamberPieces + counterPieces > 0) return true;
     }
@@ -161,11 +164,13 @@ export const StockLaunchByStore: React.FC<StockLaunchByStoreProps> = ({
                        finalRow.alcatra + finalRow.contraFile + finalRow.picanha + finalRow.fileMignon + finalRow.costelaCong +
                        finalRow.paletaPecas + finalRow.acemPecas + finalRow.peitoPecas + finalRow.musculoPecas +
                        finalRow.chaPecas + finalRow.patinhoPecas + finalRow.lagartoRedondoPecas + finalRow.lagartoPlanoPecas +
+                       (finalRow.alcatraCaixa || 0) + (finalRow.contraFileCaixa || 0) + (finalRow.acemCaixa || 0) + (finalRow.paletaCaixa || 0) + (finalRow.peitoCaixa || 0) +
                        finalRow.bandaPecas + finalRow.costelaSuinaPecas + finalRow.pernilPecas;
 
     const totalKg = (finalRow.alcatraKg || 0) + (finalRow.contraFileKg || 0) + (finalRow.picanhaKg || 0) + (finalRow.fileMignonKg || 0) +
                     (finalRow.paletaKg || 0) + (finalRow.acemKg || 0) + (finalRow.peitoKg || 0) + (finalRow.musculoKg || 0) +
                     (finalRow.chaKg || 0) + (finalRow.patinhoKg || 0) + (finalRow.lagartoRedondoKg || 0) + (finalRow.lagartoPlanoKg || 0) +
+                    (finalRow.alcatraCaixaKg || 0) + (finalRow.contraFileCaixaKg || 0) + (finalRow.acemCaixaKg || 0) + (finalRow.paletaCaixaKg || 0) + (finalRow.peitoCaixaKg || 0) +
                     (finalRow.bandaKg || 0) + (finalRow.camaraDianteiro * 60) + (finalRow.camaraTraseiro * 60);
 
     const launchRecord = {
@@ -240,6 +245,16 @@ export const StockLaunchByStore: React.FC<StockLaunchByStoreProps> = ({
         lagartoRedondoPecas: 0,
         lagartoPlanoKg: 0,
         lagartoPlanoPecas: 0,
+        alcatraCaixa: 0,
+        alcatraCaixaKg: 0,
+        contraFileCaixa: 0,
+        contraFileCaixaKg: 0,
+        acemCaixa: 0,
+        acemCaixaKg: 0,
+        paletaCaixa: 0,
+        paletaCaixaKg: 0,
+        peitoCaixa: 0,
+        peitoCaixaKg: 0,
         bandaKg: 0,
         bandaPecas: 0,
         costelaSuinaPecas: 0,
@@ -333,6 +348,18 @@ export const StockLaunchByStore: React.FC<StockLaunchByStoreProps> = ({
           lagartoRedondoPecas: 0,
           lagartoPlanoKg: 0,
           lagartoPlanoPecas: 0,
+
+          // CARNE EM CAIXA
+          alcatraCaixa: 0,
+          alcatraCaixaKg: 0,
+          contraFileCaixa: 0,
+          contraFileCaixaKg: 0,
+          acemCaixa: 0,
+          acemCaixaKg: 0,
+          paletaCaixa: 0,
+          paletaCaixaKg: 0,
+          peitoCaixa: 0,
+          peitoCaixaKg: 0,
 
           // SUÍNO / BANDA
           bandaKg: 0,
@@ -1152,7 +1179,142 @@ export const StockLaunchByStore: React.FC<StockLaunchByStoreProps> = ({
       </div>
 
       {/* ========================================================================= */}
-      {/* 3. CABEÇALHO: CARNE SUÍNA DESOSSA BALCÃO */}
+      {/* 3. CABEÇALHO: CARNE EM CAIXA (23KG / 25KG POR CAIXA) */}
+      {/* ========================================================================= */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-md overflow-hidden">
+        <div className="px-5 py-3.5 bg-orange-500/10 border-b border-orange-500/20 flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2.5">
+            <Package className="w-5 h-5 text-orange-600 dark:text-orange-400" />
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                3. CARNE EM CAIXA (ALCATRA, CONTRA FILÉ, ACÉM, PALETA E PEITO)
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Alcatra e Contra Filé = <strong className="text-orange-700 dark:text-orange-300">23 kg/cx</strong> (entra no cálculo de Alcatrão) • Acém, Paleta e Peito = <strong className="text-orange-700 dark:text-orange-300">25 kg/cx</strong> (entra no cálculo de Dianteiro)
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-orange-500/20 text-orange-800 dark:text-orange-300 border border-orange-500/30">
+            Total: {(draftRow.alcatraCaixa || 0) + (draftRow.contraFileCaixa || 0) + (draftRow.acemCaixa || 0) + (draftRow.paletaCaixa || 0) + (draftRow.peitoCaixa || 0)} cx (
+            {((draftRow.alcatraCaixaKg || 0) + (draftRow.contraFileCaixaKg || 0) + (draftRow.acemCaixaKg || 0) + (draftRow.paletaCaixaKg || 0) + (draftRow.peitoCaixaKg || 0)).toLocaleString('pt-BR')} kg)
+          </span>
+        </div>
+
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {/* Alcatra Caixa (23kg) */}
+          <div className="p-3 rounded-lg bg-orange-50/40 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40">
+            <label className="block text-xs font-bold text-orange-900 dark:text-orange-200 mb-1">
+              Alcatra Caixa
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                value={(draftRow.alcatraCaixa || 0) === 0 ? '' : draftRow.alcatraCaixa}
+                onChange={(e) => handleFieldChange('alcatraCaixa', Number(e.target.value))}
+                placeholder="0"
+                className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-2 text-sm font-mono font-bold text-orange-900 dark:text-orange-200 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+              />
+              <span className="text-xs text-orange-600 dark:text-orange-400 font-mono">cx</span>
+            </div>
+            <div className="mt-1 text-[11px] font-mono text-orange-700 dark:text-orange-300 flex justify-between">
+              <span>Peso ({BOX_MEAT_WEIGHTS_KG.alcatraCaixa}kg/cx):</span>
+              <strong>{(draftRow.alcatraCaixaKg || 0).toLocaleString('pt-BR')} kg</strong>
+            </div>
+          </div>
+
+          {/* Contra Filé Caixa (23kg) */}
+          <div className="p-3 rounded-lg bg-orange-50/40 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40">
+            <label className="block text-xs font-bold text-orange-900 dark:text-orange-200 mb-1">
+              Contra Filé Caixa
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                value={(draftRow.contraFileCaixa || 0) === 0 ? '' : draftRow.contraFileCaixa}
+                onChange={(e) => handleFieldChange('contraFileCaixa', Number(e.target.value))}
+                placeholder="0"
+                className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-2 text-sm font-mono font-bold text-orange-900 dark:text-orange-200 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+              />
+              <span className="text-xs text-orange-600 dark:text-orange-400 font-mono">cx</span>
+            </div>
+            <div className="mt-1 text-[11px] font-mono text-orange-700 dark:text-orange-300 flex justify-between">
+              <span>Peso ({BOX_MEAT_WEIGHTS_KG.contraFileCaixa}kg/cx):</span>
+              <strong>{(draftRow.contraFileCaixaKg || 0).toLocaleString('pt-BR')} kg</strong>
+            </div>
+          </div>
+
+          {/* Acém Caixa (25kg) */}
+          <div className="p-3 rounded-lg bg-orange-50/40 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40">
+            <label className="block text-xs font-bold text-orange-900 dark:text-orange-200 mb-1">
+              Acém Caixa
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                value={(draftRow.acemCaixa || 0) === 0 ? '' : draftRow.acemCaixa}
+                onChange={(e) => handleFieldChange('acemCaixa', Number(e.target.value))}
+                placeholder="0"
+                className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-2 text-sm font-mono font-bold text-orange-900 dark:text-orange-200 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+              />
+              <span className="text-xs text-orange-600 dark:text-orange-400 font-mono">cx</span>
+            </div>
+            <div className="mt-1 text-[11px] font-mono text-orange-700 dark:text-orange-300 flex justify-between">
+              <span>Peso ({BOX_MEAT_WEIGHTS_KG.acemCaixa}kg/cx):</span>
+              <strong>{(draftRow.acemCaixaKg || 0).toLocaleString('pt-BR')} kg</strong>
+            </div>
+          </div>
+
+          {/* Paleta Caixa (25kg) */}
+          <div className="p-3 rounded-lg bg-orange-50/40 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40">
+            <label className="block text-xs font-bold text-orange-900 dark:text-orange-200 mb-1">
+              Paleta Caixa
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                value={(draftRow.paletaCaixa || 0) === 0 ? '' : draftRow.paletaCaixa}
+                onChange={(e) => handleFieldChange('paletaCaixa', Number(e.target.value))}
+                placeholder="0"
+                className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-2 text-sm font-mono font-bold text-orange-900 dark:text-orange-200 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+              />
+              <span className="text-xs text-orange-600 dark:text-orange-400 font-mono">cx</span>
+            </div>
+            <div className="mt-1 text-[11px] font-mono text-orange-700 dark:text-orange-300 flex justify-between">
+              <span>Peso ({BOX_MEAT_WEIGHTS_KG.paletaCaixa}kg/cx):</span>
+              <strong>{(draftRow.paletaCaixaKg || 0).toLocaleString('pt-BR')} kg</strong>
+            </div>
+          </div>
+
+          {/* Peito Caixa (25kg) */}
+          <div className="p-3 rounded-lg bg-orange-50/40 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40">
+            <label className="block text-xs font-bold text-orange-900 dark:text-orange-200 mb-1">
+              Peito Caixa
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                value={(draftRow.peitoCaixa || 0) === 0 ? '' : draftRow.peitoCaixa}
+                onChange={(e) => handleFieldChange('peitoCaixa', Number(e.target.value))}
+                placeholder="0"
+                className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-2 text-sm font-mono font-bold text-orange-900 dark:text-orange-200 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+              />
+              <span className="text-xs text-orange-600 dark:text-orange-400 font-mono">cx</span>
+            </div>
+            <div className="mt-1 text-[11px] font-mono text-orange-700 dark:text-orange-300 flex justify-between">
+              <span>Peso ({BOX_MEAT_WEIGHTS_KG.peitoCaixa}kg/cx):</span>
+              <strong>{(draftRow.peitoCaixaKg || 0).toLocaleString('pt-BR')} kg</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* 4. CABEÇALHO: CARNE SUÍNA DESOSSA BALCÃO */}
       {/* ========================================================================= */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-md overflow-hidden">
         <div className="px-5 py-3.5 bg-teal-500/10 border-b border-teal-500/20 flex items-center justify-between">
@@ -1160,7 +1322,7 @@ export const StockLaunchByStore: React.FC<StockLaunchByStoreProps> = ({
             <Layers className="w-5 h-5 text-teal-600 dark:text-teal-400" />
             <div>
               <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                3. CARNE SUÍNA DESOSSA BALCÃO
+                4. CARNE SUÍNA DESOSSA BALCÃO
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Vinculado diretamente à seção <strong className="text-teal-700 dark:text-teal-300">"CÂMARA / BALCÃO E DESOSSA"</strong> (Suíno / Banda) da Planilha de Compras

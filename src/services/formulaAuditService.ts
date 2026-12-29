@@ -1,5 +1,5 @@
 import { SheetRowData } from '../types/erp';
-import { CutYieldWeights } from './calculationService';
+import { BOX_MEAT_WEIGHTS_KG, CutYieldWeights } from './calculationService';
 
 export interface FormulaDiscrepancy {
   rowIdx: number;
@@ -36,6 +36,13 @@ export function auditSheetFormulas(
   let totalChecked = 0;
 
   rows.forEach((row, rowIdx) => {
+    // 0. --- Carne em Caixa (Alcatra/C.Filé = 23kg/cx; Acém/Paleta/Peito = 25kg/cx) ---
+    const alcatraCaixaKg = Math.round((Number(row.alcatraCaixa) || 0) * BOX_MEAT_WEIGHTS_KG.alcatraCaixa);
+    const contraFileCaixaKg = Math.round((Number(row.contraFileCaixa) || 0) * BOX_MEAT_WEIGHTS_KG.contraFileCaixa);
+    const acemCaixaKg = Math.round((Number(row.acemCaixa) || 0) * BOX_MEAT_WEIGHTS_KG.acemCaixa);
+    const paletaCaixaKg = Math.round((Number(row.paletaCaixa) || 0) * BOX_MEAT_WEIGHTS_KG.paletaCaixa);
+    const peitoCaixaKg = Math.round((Number(row.peitoCaixa) || 0) * BOX_MEAT_WEIGHTS_KG.peitoCaixa);
+
     // 1. --- Nobres / Alcatrão (Fator 22) ---
     const fileMignonPecas = Number(row.fileMignon !== undefined ? row.fileMignon : (row.fileMignonPecas || 0)) || 0;
     const fileMignonKg = Math.round(fileMignonPecas * cutWeights.fileMignon);
@@ -49,7 +56,7 @@ export function auditSheetFormulas(
     const contraFilePecas = Number(row.contraFile !== undefined ? row.contraFile : (row.contraFilePecas || 0)) || 0;
     const contraFileKg = Math.round(contraFilePecas * cutWeights.contraFile);
 
-    const sumAlcatraoKg = fileMignonKg + alcatraKg + picanhaKg + contraFileKg;
+    const sumAlcatraoKg = fileMignonKg + alcatraKg + picanhaKg + contraFileKg + alcatraCaixaKg + contraFileCaixaKg;
     const expectedTotalAlcatrao = Math.round(sumAlcatraoKg / 22);
 
     totalChecked++;
@@ -65,7 +72,7 @@ export function auditSheetFormulas(
         currentValue: currentTotAlcatrao,
         expectedValue: expectedTotalAlcatrao,
         difference: currentTotAlcatrao - expectedTotalAlcatrao,
-        formulaRule: `(File Mignon Kg + Alcatra Kg + Picanha Kg + Contra Filé Kg) / 22 = (${sumAlcatraoKg} / 22)`,
+        formulaRule: `(File Mignon Kg + Alcatra Kg + Picanha Kg + Contra Filé Kg + Alcatra Cx Kg + C. Filé Cx Kg) / 22 = (${sumAlcatraoKg} / 22)`,
         factorUsed: 22
       };
       discrepancies.push(disc);
@@ -85,7 +92,7 @@ export function auditSheetFormulas(
     const musculoPecas = Number(row.musculoPecas) || 0;
     const musculoKg = Math.round(musculoPecas * cutWeights.musculo);
 
-    const sumDianteiroKg = paletaKg + acemKg + peitoKg + musculoKg;
+    const sumDianteiroKg = paletaKg + acemKg + peitoKg + musculoKg + acemCaixaKg + paletaCaixaKg + peitoCaixaKg;
     const expectedTotalDianteiro = Math.round(sumDianteiroKg / 35);
 
     totalChecked++;
@@ -101,7 +108,7 @@ export function auditSheetFormulas(
         currentValue: currentTotDianteiro,
         expectedValue: expectedTotalDianteiro,
         difference: currentTotDianteiro - expectedTotalDianteiro,
-        formulaRule: `(Paleta Kg + Acém Kg + Peito Kg + Músculo Kg) / 35 = (${sumDianteiroKg} / 35)`,
+        formulaRule: `(Paleta Kg + Acém Kg + Peito Kg + Músculo Kg + Acém Cx Kg + Paleta Cx Kg + Peito Cx Kg) / 35 = (${sumDianteiroKg} / 35)`,
         factorUsed: 35
       };
       discrepancies.push(disc);

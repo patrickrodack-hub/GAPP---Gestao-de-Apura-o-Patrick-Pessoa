@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import { createPortal } from 'react-dom';
 import { SheetRowData } from '../../types/erp';
 import { 
+  BOX_MEAT_WEIGHTS_KG,
   calculateSheetTotals, 
   calculateSheetFooterRealMetrics,
   formatCurrencyBRL,
@@ -113,7 +114,14 @@ export const EDITABLE_COLUMNS: { field: keyof SheetRowData; label: string; group
   { field: 'lagartoRedondoPecas', label: 'Lag. Red. Pç', group: 'Coxão' },
   { field: 'lagartoPlanoPecas', label: 'Lag. Plano Pç', group: 'Coxão' },
 
-  // 6. CÂMARA / BALCÃO E DESOSSA (SUÍNO / BANDA)
+  // 6. CARNE EM CAIXA (23kg / 25kg por caixa)
+  { field: 'alcatraCaixa', label: 'Alcatra Cx (23kg)', group: 'Carne em Caixa' },
+  { field: 'contraFileCaixa', label: 'Contra Filé Cx (23kg)', group: 'Carne em Caixa' },
+  { field: 'acemCaixa', label: 'Acém Cx (25kg)', group: 'Carne em Caixa' },
+  { field: 'paletaCaixa', label: 'Paleta Cx (25kg)', group: 'Carne em Caixa' },
+  { field: 'peitoCaixa', label: 'Peito Cx (25kg)', group: 'Carne em Caixa' },
+
+  // 7. CÂMARA / BALCÃO E DESOSSA (SUÍNO / BANDA)
   { field: 'bandaPecas', label: 'Banda Pç', group: 'Suíno/Banda' },
   { field: 'bandaVenda', label: 'Venda (Banda)', group: 'Suíno/Banda' },
   { field: 'bandaPedido', label: 'Pedido (Banda)', group: 'Suíno/Banda' },
@@ -1217,6 +1225,22 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                   </div>
                 </th>
 
+                {/* CARNE EM CAIXA */}
+                <th
+                  colSpan={5}
+                  className={`${groupThPad} text-center bg-orange-100 dark:bg-orange-950/60 text-orange-900 dark:text-orange-300 border-r border-slate-200 dark:border-slate-800 border-b border-orange-200 dark:border-orange-900/50`}
+                  title="Alcatra e Contra Filé = 23kg/cx (soma em Alcatrão) • Acém, Paleta e Peito = 25kg/cx (soma em Dianteiro)"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>{isCompactFit ? 'CARNE CAIXA' : 'CARNE EM CAIXA'}</span>
+                    {!isCompactFit && (
+                      <span className="text-[9px] font-normal text-orange-700 dark:text-orange-400 bg-orange-200/60 dark:bg-orange-900/60 px-1.5 py-0.2 rounded">
+                        23kg / 25kg (Cx)
+                      </span>
+                    )}
+                  </div>
+                </th>
+
                 {/* CÂMARA / BALCÃO E DESOSSA */}
                 <th
                   colSpan={6}
@@ -1323,6 +1347,43 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                 <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`}>{isCompactFit ? 'L.Red' : 'Lag. Red. Pç'}</th>
                 <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-rose-700 dark:text-rose-300`}>{isCompactFit ? 'L.Plan' : 'Lag. Plano Pç'}</th>
 
+                {/* CARNE EM CAIXA */}
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/20`}
+                  title={`Alcatra em Caixa • ${BOX_MEAT_WEIGHTS_KG.alcatraCaixa} kg por caixa (ex: 10 cx = 230 kg)`}
+                >
+                  <span className="block leading-tight">{isCompactFit ? 'Alc.Cx' : 'Alcatra Cx'}</span>
+                  {!isCompactFit && <span className="text-[8.5px] font-normal text-orange-600/90 dark:text-orange-400 block leading-none">23kg</span>}
+                </th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/20`}
+                  title={`Contra Filé em Caixa • ${BOX_MEAT_WEIGHTS_KG.contraFileCaixa} kg por caixa (ex: 10 cx = 230 kg)`}
+                >
+                  <span className="block leading-tight">{isCompactFit ? 'C.F.Cx' : 'Contra Filé Cx'}</span>
+                  {!isCompactFit && <span className="text-[8.5px] font-normal text-orange-600/90 dark:text-orange-400 block leading-none">23kg</span>}
+                </th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/20`}
+                  title={`Acém em Caixa • ${BOX_MEAT_WEIGHTS_KG.acemCaixa} kg por caixa (ex: 10 cx = 250 kg)`}
+                >
+                  <span className="block leading-tight">{isCompactFit ? 'Acé.Cx' : 'Acém Cx'}</span>
+                  {!isCompactFit && <span className="text-[8.5px] font-normal text-orange-600/90 dark:text-orange-400 block leading-none">25kg</span>}
+                </th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/20`}
+                  title={`Paleta em Caixa • ${BOX_MEAT_WEIGHTS_KG.paletaCaixa} kg por caixa (ex: 10 cx = 250 kg)`}
+                >
+                  <span className="block leading-tight">{isCompactFit ? 'Pal.Cx' : 'Paleta Cx'}</span>
+                  {!isCompactFit && <span className="text-[8.5px] font-normal text-orange-600/90 dark:text-orange-400 block leading-none">25kg</span>}
+                </th>
+                <th
+                  className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/20`}
+                  title={`Peito em Caixa • ${BOX_MEAT_WEIGHTS_KG.peitoCaixa} kg por caixa (ex: 10 cx = 250 kg)`}
+                >
+                  <span className="block leading-tight">{isCompactFit ? 'Pei.Cx' : 'Peito Cx'}</span>
+                  {!isCompactFit && <span className="text-[8.5px] font-normal text-orange-600/90 dark:text-orange-400 block leading-none">25kg</span>}
+                </th>
+
                 {/* CÂMARA / BALCÃO E DESOSSA (SUÍNO / BANDA) */}
                 <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 font-bold text-teal-700 dark:text-teal-300`}>{isCompactFit ? 'Banda' : 'Banda Pç'}</th>
                 <th className={`${thPad} text-center border-r border-slate-200 dark:border-slate-800 text-amber-700 dark:text-amber-300 font-bold`}>Venda</th>
@@ -1375,6 +1436,13 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                 <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
                 <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
                 <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`}>31,50</td>
+
+                {/* CARNE EM CAIXA PREÇO BASE */}
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`} title="Alcatra Caixa (23kg/cx)">39,90</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`} title="Contra Filé Caixa (23kg/cx)">39,90</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`} title="Acém Caixa (25kg/cx)">26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`} title="Paleta Caixa (25kg/cx)">26,00</td>
+                <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800`} title="Peito Caixa (25kg/cx)">25,00</td>
 
                 {/* SUÍNO / BANDA PREÇO BASE */}
                 <td className={`text-center ${priceTdPad} border-r border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500`}>-</td>
@@ -1563,6 +1631,43 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                     {renderCell(row, idx, 'lagartoRedondoPecas', 'font-bold text-rose-700 dark:text-rose-300')}
                     {renderCell(row, idx, 'lagartoPlanoPecas', 'font-bold text-rose-700 dark:text-rose-300')}
 
+                    {/* CARNE EM CAIXA */}
+                    {renderCell(
+                      row,
+                      idx,
+                      'alcatraCaixa',
+                      'font-bold text-orange-700 dark:text-orange-300 bg-orange-50/30 dark:bg-orange-950/15',
+                      `Alcatra Caixa: ${row.alcatraCaixa || 0} cx × ${BOX_MEAT_WEIGHTS_KG.alcatraCaixa} kg = ${(row.alcatraCaixaKg ?? Math.round((row.alcatraCaixa || 0) * BOX_MEAT_WEIGHTS_KG.alcatraCaixa)).toLocaleString('pt-BR')} kg`
+                    )}
+                    {renderCell(
+                      row,
+                      idx,
+                      'contraFileCaixa',
+                      'font-bold text-orange-700 dark:text-orange-300 bg-orange-50/30 dark:bg-orange-950/15',
+                      `Contra Filé Caixa: ${row.contraFileCaixa || 0} cx × ${BOX_MEAT_WEIGHTS_KG.contraFileCaixa} kg = ${(row.contraFileCaixaKg ?? Math.round((row.contraFileCaixa || 0) * BOX_MEAT_WEIGHTS_KG.contraFileCaixa)).toLocaleString('pt-BR')} kg`
+                    )}
+                    {renderCell(
+                      row,
+                      idx,
+                      'acemCaixa',
+                      'font-bold text-orange-700 dark:text-orange-300 bg-orange-50/30 dark:bg-orange-950/15',
+                      `Acém Caixa: ${row.acemCaixa || 0} cx × ${BOX_MEAT_WEIGHTS_KG.acemCaixa} kg = ${(row.acemCaixaKg ?? Math.round((row.acemCaixa || 0) * BOX_MEAT_WEIGHTS_KG.acemCaixa)).toLocaleString('pt-BR')} kg`
+                    )}
+                    {renderCell(
+                      row,
+                      idx,
+                      'paletaCaixa',
+                      'font-bold text-orange-700 dark:text-orange-300 bg-orange-50/30 dark:bg-orange-950/15',
+                      `Paleta Caixa: ${row.paletaCaixa || 0} cx × ${BOX_MEAT_WEIGHTS_KG.paletaCaixa} kg = ${(row.paletaCaixaKg ?? Math.round((row.paletaCaixa || 0) * BOX_MEAT_WEIGHTS_KG.paletaCaixa)).toLocaleString('pt-BR')} kg`
+                    )}
+                    {renderCell(
+                      row,
+                      idx,
+                      'peitoCaixa',
+                      'font-bold text-orange-700 dark:text-orange-300 bg-orange-50/30 dark:bg-orange-950/15',
+                      `Peito Caixa: ${row.peitoCaixa || 0} cx × ${BOX_MEAT_WEIGHTS_KG.peitoCaixa} kg = ${(row.peitoCaixaKg ?? Math.round((row.peitoCaixa || 0) * BOX_MEAT_WEIGHTS_KG.peitoCaixa)).toLocaleString('pt-BR')} kg`
+                    )}
+
                     {/* CÂMARA / BALCÃO E DESOSSA (SUÍNO / BANDA) */}
                     {renderCell(row, idx, 'bandaPecas', 'font-bold text-teal-700 dark:text-teal-300 font-mono')}
                     {renderCell(row, idx, 'bandaVenda', 'text-amber-700 dark:text-amber-400 font-bold font-mono')}
@@ -1632,6 +1737,13 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                 <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.patinhoPecas}</td>
                 <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.lagartoRedondoPecas}</td>
                 <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800`}>{totals.lagartoPlanoPecas}</td>
+
+                {/* CARNE EM CAIXA - TOTAL CAIXAS */}
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/30`} title={`Total Alcatra Caixa: ${totals.alcatraCaixa} cx`}>{totals.alcatraCaixa}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/30`} title={`Total Contra Filé Caixa: ${totals.contraFileCaixa} cx`}>{totals.contraFileCaixa}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/30`} title={`Total Acém Caixa: ${totals.acemCaixa} cx`}>{totals.acemCaixa}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/30`} title={`Total Paleta Caixa: ${totals.paletaCaixa} cx`}>{totals.paletaCaixa}</td>
+                <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300 bg-orange-50/50 dark:bg-orange-950/30`} title={`Total Peito Caixa: ${totals.peitoCaixa} cx`}>{totals.peitoCaixa}</td>
 
                 <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-teal-700 dark:text-teal-300`}>{totals.bandaPecas}</td>
                 <td className={`text-center ${totalRow1Pad} border-r border-slate-200 dark:border-slate-800 font-bold font-mono text-amber-700 dark:text-amber-400`}>{totals.bandaVenda}</td>
@@ -1716,6 +1828,23 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                 <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.lagartoRedondoKg).toLocaleString('pt-BR')}</td>
                 <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800`}>{Math.round(totals.lagartoPlanoKg).toLocaleString('pt-BR')}</td>
 
+                {/* CARNE EM CAIXA - TOTAL EM KG (23kg / 25kg por caixa) */}
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300`} title={`${totals.alcatraCaixa} cx × ${BOX_MEAT_WEIGHTS_KG.alcatraCaixa} kg`}>
+                  {Math.round(totals.alcatraCaixaKg).toLocaleString('pt-BR')}
+                </td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300`} title={`${totals.contraFileCaixa} cx × ${BOX_MEAT_WEIGHTS_KG.contraFileCaixa} kg`}>
+                  {Math.round(totals.contraFileCaixaKg).toLocaleString('pt-BR')}
+                </td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300`} title={`${totals.acemCaixa} cx × ${BOX_MEAT_WEIGHTS_KG.acemCaixa} kg`}>
+                  {Math.round(totals.acemCaixaKg).toLocaleString('pt-BR')}
+                </td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300`} title={`${totals.paletaCaixa} cx × ${BOX_MEAT_WEIGHTS_KG.paletaCaixa} kg`}>
+                  {Math.round(totals.paletaCaixaKg).toLocaleString('pt-BR')}
+                </td>
+                <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 font-bold text-orange-700 dark:text-orange-300`} title={`${totals.peitoCaixa} cx × ${BOX_MEAT_WEIGHTS_KG.peitoCaixa} kg`}>
+                  {Math.round(totals.peitoCaixaKg).toLocaleString('pt-BR')}
+                </td>
+
                 <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
                 <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
                 <td className={`text-center ${totalRow2Pad} border-r border-slate-200 dark:border-slate-800 text-slate-400`}>-</td>
@@ -1732,7 +1861,7 @@ export const SheetTab: React.FC<SheetTabProps> = ({
                     {formatCurrencyBRL(footerMetrics.totalGeralR$)}
                   </span>
                 </td>
-                <td colSpan={37} className={`${isCompactFit ? 'px-3 py-1.5 text-[10.5px]' : 'px-4 py-2 text-xs'} text-right text-emerald-900 dark:text-emerald-300 font-sans`}>
+                <td colSpan={42} className={`${isCompactFit ? 'px-3 py-1.5 text-[10.5px]' : 'px-4 py-2 text-xs'} text-right text-emerald-900 dark:text-emerald-300 font-sans`}>
                   Total Real do Pedido ({yieldBasis === 'carcass' ? 'Carcaça' : 'Meia Carcaça'} {effectiveDesossaCarcassWeight}kg • {footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg):{' '}
                   <strong className={`font-mono text-slate-900 dark:text-white ${isCompactFit ? 'text-xs' : 'text-sm'}`}>
                     {formatCurrencyBRL(footerMetrics.totalGeralR$)}

@@ -919,6 +919,7 @@ export class PrintEngineService {
     .group-nobres { background: #d1fae5; color: #065f46; border-bottom: 1.5px solid #065f46; }
     .group-diant  { background: #f3e8ff; color: #6b21a8; border-bottom: 1.5px solid #6b21a8; }
     .group-tras   { background: #ffe4e6; color: #9f1239; border-bottom: 1.5px solid #9f1239; }
+    .group-caixa  { background: #ffedd5; color: #9a3412; border-bottom: 1.5px solid #9a3412; }
     .group-suino  { background: #ccfbf1; color: #115e59; border-bottom: 1.5px solid #115e59; }
 
     .sub-th-pedido { background: #eff6ff; color: #1e3a8a; }
@@ -926,9 +927,11 @@ export class PrintEngineService {
     .sub-th-nobres { background: #ecfdf5; color: #064e3b; }
     .sub-th-diant  { background: #faf5ff; color: #581c87; }
     .sub-th-tras   { background: #fff1f2; color: #881337; }
+    .sub-th-caixa  { background: #fff7ed; color: #9a3412; }
     .sub-th-suino  { background: #f0fdfa; color: #134e4a; }
 
     .cell-camara   { background: #fefce8 !important; color: #713f12; font-weight: 600; }
+    .cell-caixa    { background: #fff7ed !important; color: #9a3412; font-weight: 600; }
 
     .badge-ok {
       display: inline-block;
@@ -1007,6 +1010,7 @@ export class PrintEngineService {
         <th colspan="5" class="group-nobres">BALCÃO / CÂMARA / DESOSSA (NOBRES)</th>
         <th colspan="4" class="group-diant">BALCÃO DE DESOSSA (DIANTEIRO)</th>
         <th colspan="4" class="group-tras">BALCÃO DE DESOSSA (TRASEIRO)</th>
+        <th colspan="5" class="group-caixa">CARNE EM CAIXA</th>
         <th colspan="6" class="group-suino">CÂMARA / BALCÃO E DESOSSA</th>
       </tr>
       <!-- Tier 2: Column Names -->
@@ -1051,6 +1055,13 @@ export class PrintEngineService {
         <th class="sub-th-tras">LagR.Pç</th>
         <th class="sub-th-tras">LagP.Pç</th>
 
+        <!-- Carne em Caixa -->
+        <th class="sub-th-caixa">Alc.Cx</th>
+        <th class="sub-th-caixa">CF.Cx</th>
+        <th class="sub-th-caixa">Acé.Cx</th>
+        <th class="sub-th-caixa">Pal.Cx</th>
+        <th class="sub-th-caixa">Pei.Cx</th>
+
         <!-- Suíno -->
         <th class="sub-th-suino">Banda.Pç</th>
         <th class="sub-th-suino">Venda</th>
@@ -1067,6 +1078,7 @@ export class PrintEngineService {
         <td>39,90</td><td>39,90</td><td>39,90</td><td>39,90</td><td>25,00</td>
         <td>26,00</td><td>26,00</td><td>25,00</td><td>26,00</td>
         <td>31,50</td><td>31,50</td><td>31,50</td><td>31,50</td>
+        <td>39,90</td><td>39,90</td><td>26,00</td><td>26,00</td><td>25,00</td>
         <td>-</td><td>-</td><td>-</td><td style="font-weight:bold;color:#115e59;">${bandaCost.toFixed(2).replace('.', ',')}</td><td>35,00</td><td>9,00</td>
       </tr>
     </thead>
@@ -1114,6 +1126,13 @@ export class PrintEngineService {
           <td>${r.lagartoRedondoPecas || 0}</td>
           <td>${r.lagartoPlanoPecas || 0}</td>
 
+          <!-- Carne em Caixa -->
+          <td class="cell-caixa">${r.alcatraCaixa || 0}</td>
+          <td class="cell-caixa">${r.contraFileCaixa || 0}</td>
+          <td class="cell-caixa">${r.acemCaixa || 0}</td>
+          <td class="cell-caixa">${r.paletaCaixa || 0}</td>
+          <td class="cell-caixa">${r.peitoCaixa || 0}</td>
+
           <!-- Suíno -->
           <td>${r.bandaPecas || 0}</td>
           <td>${r.bandaVenda || 0}</td>
@@ -1137,6 +1156,7 @@ export class PrintEngineService {
         <td>${totals.alcatra}</td><td>${totals.contraFile}</td><td>${totals.picanha}</td><td>${totals.fileMignon}</td><td>${totals.costelaCong}</td>
         <td>${totals.paletaPecas}</td><td>${totals.acemPecas}</td><td>${totals.peitoPecas}</td><td>${totals.musculoPecas}</td>
         <td>${totals.chaPecas}</td><td>${totals.patinhoPecas}</td><td>${totals.lagartoRedondoPecas}</td><td>${totals.lagartoPlanoPecas}</td>
+        <td class="cell-caixa" style="font-weight:bold;">${totals.alcatraCaixa}</td><td class="cell-caixa" style="font-weight:bold;">${totals.contraFileCaixa}</td><td class="cell-caixa" style="font-weight:bold;">${totals.acemCaixa}</td><td class="cell-caixa" style="font-weight:bold;">${totals.paletaCaixa}</td><td class="cell-caixa" style="font-weight:bold;">${totals.peitoCaixa}</td>
         <td>${totals.bandaPecas}</td><td>${totals.bandaVenda}</td><td>${Math.round(totals.bandaSugestao)}</td>
         <td style="color:#115e59; font-weight:900;">${totals.bandaPedido}</td><td>${totals.costelaSuinaPecas}</td><td>${totals.pernilPecas}</td>
       </tr>
@@ -1151,12 +1171,13 @@ export class PrintEngineService {
         <td>${Math.round(totals.alcatraKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.contraFileKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.picanhaKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.fileMignonKg).toLocaleString('pt-BR')}</td><td>${footerMetrics.costelaCongKg.toLocaleString('pt-BR')}</td>
         <td>${Math.round(totals.paletaKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.acemKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.peitoKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.musculoKg).toLocaleString('pt-BR')}</td>
         <td>${Math.round(totals.chaKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.patinhoKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.lagartoRedondoKg).toLocaleString('pt-BR')}</td><td>${Math.round(totals.lagartoPlanoKg).toLocaleString('pt-BR')}</td>
+        <td class="cell-caixa">${Math.round(totals.alcatraCaixaKg).toLocaleString('pt-BR')}</td><td class="cell-caixa">${Math.round(totals.contraFileCaixaKg).toLocaleString('pt-BR')}</td><td class="cell-caixa">${Math.round(totals.acemCaixaKg).toLocaleString('pt-BR')}</td><td class="cell-caixa">${Math.round(totals.paletaCaixaKg).toLocaleString('pt-BR')}</td><td class="cell-caixa">${Math.round(totals.peitoCaixaKg).toLocaleString('pt-BR')}</td>
         <td>-</td><td>-</td><td>-</td><td style="color:#115e59; font-weight:900;">${footerMetrics.bandaPedidoKg.toLocaleString('pt-BR')}</td><td>-</td><td>-</td>
       </tr>
       <!-- Total Geral R$ -->
       <tr class="row-grand">
         <td class="store-col" style="background:#a7f3d0; color:#065f46; font-size:7pt;">TOTAL GERAL R$</td>
-        <td colspan="36" style="text-align: right; padding-right: 8px;">
+        <td colspan="41" style="text-align: right; padding-right: 8px;">
           Total Real do Pedido (${desossaLabel} ${footerMetrics.effectiveDesossaWeight}kg • ${footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg): <strong>${formatCurrencyBRL(footerMetrics.totalGeralR$)}</strong> (Consolidado ${rows.length} Lojas)
         </td>
       </tr>

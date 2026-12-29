@@ -39,7 +39,7 @@ export const ExcelExportService = {
     });
 
     // Title rows
-    ws1.mergeCells('A1:AS1');
+    ws1.mergeCells('A1:BK1');
     const titleCell = ws1.getCell('A1');
     titleCell.value = 'GAPP - PATRICK PESSOA • PLANILHA DE COMPRA DE BOI DA DIREÇÃO DA EMPRESA v11.1';
     titleCell.font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -52,7 +52,7 @@ export const ExcelExportService = {
     ws1.getRow(1).height = 32;
 
     // Subtitle row
-    ws1.mergeCells('A2:AS2');
+    ws1.mergeCells('A2:BK2');
     const subTitleCell = ws1.getCell('A2');
     subTitleCell.value = `Responsável: Patrick Pessoa • Gestão Integrada de 16 Filiais • Gerado em: ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')} • Matriz Geral`;
     subTitleCell.font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF334155' } };
@@ -112,9 +112,17 @@ export const ExcelExportService = {
     g5.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     g5.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBE123C' } }; // Rose
 
-    // Group 6: CÂMARA / BALCÃO E DESOSSA - SUÍNO (AV3:BA3 - 6 colunas)
-    ws1.mergeCells('AV3:BA3');
-    const g6 = ws1.getCell('AV3');
+    // Group 6: CARNE EM CAIXA (AV3:BE3 - 10 colunas)
+    ws1.mergeCells('AV3:BE3');
+    const gCaixa = ws1.getCell('AV3');
+    gCaixa.value = 'CARNE EM CAIXA (23KG / 25KG)';
+    gCaixa.alignment = { horizontal: 'center', vertical: 'middle' };
+    gCaixa.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    gCaixa.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC2410C' } }; // Orange
+
+    // Group 7: CÂMARA / BALCÃO E DESOSSA - SUÍNO (BF3:BK3 - 6 colunas)
+    ws1.mergeCells('BF3:BK3');
+    const g6 = ws1.getCell('BF3');
     g6.value = 'CÂMARA / BALCÃO E DESOSSA (SUÍNO)';
     g6.alignment = { horizontal: 'center', vertical: 'middle' };
     g6.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -134,6 +142,8 @@ export const ExcelExportService = {
       'Tot. Dianteiro', 'Paleta (Kg)', 'Paleta (Pç)', 'Acém (Kg)', 'Acém (Pç)', 'Peito (Kg)', 'Peito (Pç)', 'Músculo (Kg)', 'Músculo (Pç)',
       // Coxão
       'Tot. Coxão', 'Chã (Kg)', 'Chã (Pç)', 'Patinho (Kg)', 'Patinho (Pç)', 'Lag. Red. (Kg)', 'Lag. Red. (Pç)', 'Lag. Plano (Kg)', 'Lag. Plano (Pç)',
+      // Carne em Caixa (23kg / 25kg)
+      'Alcatra Cx', 'Alcatra Cx (Kg)', 'Contra Filé Cx', 'Contra Filé Cx (Kg)', 'Acém Cx', 'Acém Cx (Kg)', 'Paleta Cx', 'Paleta Cx (Kg)', 'Peito Cx', 'Peito Cx (Kg)',
       // Suíno (Câmara / Balcão e Desossa)
       'Banda (Pç)', 'Venda (Banda)', 'Sugestão (Banda)', 'Pedido (Banda)', 'Costela Suína', 'Pernil'
     ];
@@ -162,6 +172,7 @@ export const ExcelExportService = {
       '', 39.90, '', 39.90, '', 39.90, '', 39.90, '', 25.00,
       26.00, 26.00, '', 26.00, '', 25.00, '', 26.00, '',
       31.50, 31.50, '', 31.50, '', 31.50, '', 35.00, '',
+      '', 39.90, '', 39.90, '', 26.00, '', 26.00, '', 25.00,
       '', '', '', 26.00, 35.00, 9.00
     ];
 
@@ -201,6 +212,12 @@ export const ExcelExportService = {
         row.totalDianteiro, row.paletaKg, row.paletaPecas, row.acemKg, row.acemPecas, row.peitoKg, row.peitoPecas, row.musculoKg, row.musculoPecas,
         // Coxão
         row.totalCoxao, row.chaKg, row.chaPecas, row.patinhoKg, row.patinhoPecas, row.lagartoRedondoKg, row.lagartoRedondoPecas, row.lagartoPlanoKg, row.lagartoPlanoPecas,
+        // Carne em Caixa (23kg / 25kg)
+        row.alcatraCaixa || 0, row.alcatraCaixaKg ?? Math.round((row.alcatraCaixa || 0) * 23),
+        row.contraFileCaixa || 0, row.contraFileCaixaKg ?? Math.round((row.contraFileCaixa || 0) * 23),
+        row.acemCaixa || 0, row.acemCaixaKg ?? Math.round((row.acemCaixa || 0) * 25),
+        row.paletaCaixa || 0, row.paletaCaixaKg ?? Math.round((row.paletaCaixa || 0) * 25),
+        row.peitoCaixa || 0, row.peitoCaixaKg ?? Math.round((row.peitoCaixa || 0) * 25),
         // Suíno (Câmara / Balcão e Desossa)
         row.bandaPecas, row.bandaVenda ?? row.vendaSuino ?? 0, row.bandaSugestao ?? 0, row.bandaPedido ?? row.pedidoSuino ?? 0, row.costelaSuinaPecas, row.pernilPecas
       ];
@@ -298,7 +315,7 @@ export const ExcelExportService = {
     tgCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } }; // Dark Emerald
     tgCell.alignment = { horizontal: 'left', vertical: 'middle' };
 
-    ws1.mergeCells(`G${totalGeralRow}:BA${totalGeralRow}`);
+    ws1.mergeCells(`G${totalGeralRow}:BK${totalGeralRow}`);
     const tgNote = ws1.getCell(`G${totalGeralRow}`);
     tgNote.value = `Cálculo Real Oficial Matriz v11.1 • ${sheetRows.length} Filiais • Desossa: ${desossaLabel} ${footerMetrics.effectiveDesossaWeight}kg • Custo Base: ${formatCurrencyBRL(footerMetrics.boiCostKg)}/kg (@ ${formatCurrencyBRL(footerMetrics.boiCostKg * 15)})`;
     tgNote.font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FFFFFFFF' } };

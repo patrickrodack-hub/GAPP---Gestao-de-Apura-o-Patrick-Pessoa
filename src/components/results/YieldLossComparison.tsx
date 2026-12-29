@@ -73,12 +73,17 @@ export const YieldLossComparison: React.FC<YieldLossComparisonProps> = ({
       const cortesNobresKg = (row.alcatraKg || (row.alcatra * cutWeights.alcatra)) +
                             (row.contraFileKg || (row.contraFile * cutWeights.contraFile)) +
                             (row.picanhaKg || (row.picanha * cutWeights.picanha)) +
-                            (row.fileMignonKg || (row.fileMignon * cutWeights.fileMignon));
+                            (row.fileMignonKg || (row.fileMignon * cutWeights.fileMignon)) +
+                            (row.alcatraCaixaKg ?? Math.round((row.alcatraCaixa || 0) * 23)) +
+                            (row.contraFileCaixaKg ?? Math.round((row.contraFileCaixa || 0) * 23));
 
       const cortesDianteiroKg = (row.paletaKg || (row.paletaPecas * cutWeights.paleta)) +
                                (row.acemKg || (row.acemPecas * cutWeights.acem)) +
                                (row.peitoKg || (row.peitoPecas * cutWeights.peito)) +
-                               (row.musculoKg || (row.musculoPecas * cutWeights.musculo));
+                               (row.musculoKg || (row.musculoPecas * cutWeights.musculo)) +
+                               (row.acemCaixaKg ?? Math.round((row.acemCaixa || 0) * 25)) +
+                               (row.paletaCaixaKg ?? Math.round((row.paletaCaixa || 0) * 25)) +
+                               (row.peitoCaixaKg ?? Math.round((row.peitoCaixa || 0) * 25));
 
       const cortesTraseiroKg = (row.chaKg || (row.chaPecas * cutWeights.cha)) +
                               (row.patinhoKg || (row.patinhoPecas * cutWeights.patinho)) +

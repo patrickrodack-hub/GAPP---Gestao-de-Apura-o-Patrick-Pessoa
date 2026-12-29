@@ -114,6 +114,18 @@ export interface SheetRowData {
   lagartoPlanoKg: number;
   lagartoPlanoPecas: number;
 
+  // CARNE EM CAIXA (Alcatra/Contra Filé = 23kg/cx; Acém/Paleta/Peito = 25kg/cx)
+  alcatraCaixa?: number;
+  alcatraCaixaKg?: number;
+  contraFileCaixa?: number;
+  contraFileCaixaKg?: number;
+  acemCaixa?: number;
+  acemCaixaKg?: number;
+  paletaCaixa?: number;
+  paletaCaixaKg?: number;
+  peitoCaixa?: number;
+  peitoCaixaKg?: number;
+
   // CÂMARA / BALCÃO E DESOSSA
   bandaKg: number;
   bandaPecas: number;

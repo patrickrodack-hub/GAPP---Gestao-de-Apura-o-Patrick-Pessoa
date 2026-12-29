@@ -229,15 +229,71 @@ export class PortalLaunchPdfService {
       }
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 6;
+    currentY = (doc as any).lastAutoTable.finalY + 5;
 
     // ==========================================
-    // 5. TABELA 3: ESTOQUE SUÍNO (CÂMARA / BALCÃO)
+    // 5. TABELA 3: CARNE EM CAIXA (23KG / 25KG)
     // ==========================================
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text('3. ESTOQUE SUÍNO (CÂMARA & BALCÃO)', margin, currentY);
+    doc.text('3. CARNE EM CAIXA (23 KG / 25 KG POR CAIXA)', margin, currentY);
+    currentY += 2.5;
+
+    const alcatraCx = row.alcatraCaixa || 0;
+    const alcatraCxKg = row.alcatraCaixaKg ?? Math.round(alcatraCx * 23);
+    const contraCx = row.contraFileCaixa || 0;
+    const contraCxKg = row.contraFileCaixaKg ?? Math.round(contraCx * 23);
+    const acemCx = row.acemCaixa || 0;
+    const acemCxKg = row.acemCaixaKg ?? Math.round(acemCx * 25);
+    const paletaCx = row.paletaCaixa || 0;
+    const paletaCxKg = row.paletaCaixaKg ?? Math.round(paletaCx * 25);
+    const peitoCx = row.peitoCaixa || 0;
+    const peitoCxKg = row.peitoCaixaKg ?? Math.round(peitoCx * 25);
+
+    const carneCaixaRows = [
+      ['Alcatra Caixa (23 kg/cx)', `${alcatraCx} cx`, `${alcatraCxKg.toLocaleString('pt-BR')} kg`, 'Contra Filé Caixa (23 kg/cx)', `${contraCx} cx`, `${contraCxKg.toLocaleString('pt-BR')} kg`],
+      ['Acém Caixa (25 kg/cx)', `${acemCx} cx`, `${acemCxKg.toLocaleString('pt-BR')} kg`, 'Paleta Caixa (25 kg/cx)', `${paletaCx} cx`, `${paletaCxKg.toLocaleString('pt-BR')} kg`],
+      ['Peito Caixa (25 kg/cx)', `${peitoCx} cx`, `${peitoCxKg.toLocaleString('pt-BR')} kg`, 'TOTAL CARNE EM CAIXA', `${alcatraCx + contraCx + acemCx + paletaCx + peitoCx} cx`, `${(alcatraCxKg + contraCxKg + acemCxKg + paletaCxKg + peitoCxKg).toLocaleString('pt-BR')} kg`]
+    ];
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: margin, right: margin },
+      head: [['ITEM EM CAIXA (A)', 'CAIXAS', 'QUILOS', 'ITEM EM CAIXA (B)', 'CAIXAS', 'QUILOS']],
+      body: carneCaixaRows,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [194, 65, 12], // Orange 700
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        fontStyle: 'bold',
+        halign: 'left'
+      },
+      styles: {
+        fontSize: 7.2,
+        cellPadding: 1.4,
+        textColor: [30, 41, 59]
+      },
+      columnStyles: {
+        0: { cellWidth: 44, fontStyle: 'bold' },
+        1: { cellWidth: 24, halign: 'center' },
+        2: { cellWidth: 24, halign: 'center' },
+        3: { cellWidth: 44, fontStyle: 'bold' },
+        4: { cellWidth: 24, halign: 'center' },
+        5: { cellWidth: 26, halign: 'center' }
+      }
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 5;
+
+    // ==========================================
+    // 6. TABELA 4: ESTOQUE SUÍNO (CÂMARA / BALCÃO)
+    // ==========================================
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text('4. ESTOQUE SUÍNO (CÂMARA & BALCÃO)', margin, currentY);
     currentY += 2.5;
 
     const suinoRows = [
@@ -392,6 +448,13 @@ export class PortalLaunchPdfService {
       `• Acém: ${row.acemPecas} pçs (${row.acemKg.toFixed(1)} kg)`,
       `• Chã de Dentro: ${row.chaPecas} pçs (${row.chaKg.toFixed(1)} kg)`,
       `• Patinho: ${row.patinhoPecas} pçs (${row.patinhoKg.toFixed(1)} kg)`,
+      ``,
+      `📦 *CARNE EM CAIXA (23kg / 25kg):*`,
+      `• Alcatra Caixa: ${row.alcatraCaixa || 0} cx (${(row.alcatraCaixaKg ?? Math.round((row.alcatraCaixa || 0) * 23)).toLocaleString('pt-BR')} kg)`,
+      `• Contra Filé Caixa: ${row.contraFileCaixa || 0} cx (${(row.contraFileCaixaKg ?? Math.round((row.contraFileCaixa || 0) * 23)).toLocaleString('pt-BR')} kg)`,
+      `• Acém Caixa: ${row.acemCaixa || 0} cx (${(row.acemCaixaKg ?? Math.round((row.acemCaixa || 0) * 25)).toLocaleString('pt-BR')} kg)`,
+      `• Paleta Caixa: ${row.paletaCaixa || 0} cx (${(row.paletaCaixaKg ?? Math.round((row.paletaCaixa || 0) * 25)).toLocaleString('pt-BR')} kg)`,
+      `• Peito Caixa: ${row.peitoCaixa || 0} cx (${(row.peitoCaixaKg ?? Math.round((row.peitoCaixa || 0) * 25)).toLocaleString('pt-BR')} kg)`,
       ``,
       `🐖 *ESTOQUE SUÍNO:*`,
       `• Banda Suína: ${row.bandaPecas || 0} pçs (${(row.bandaKg || 0).toFixed(1)} kg)`,

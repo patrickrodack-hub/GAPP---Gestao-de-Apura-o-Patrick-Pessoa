@@ -331,6 +331,9 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                     <th colSpan={4} className="px-2 py-1 bg-rose-100 text-rose-900 border border-slate-300">
                       BALCÃO DE DESOSSA (TRASEIRO)
                     </th>
+                    <th colSpan={5} className="px-2 py-1 bg-orange-100 text-orange-900 border border-slate-300">
+                      CARNE EM CAIXA
+                    </th>
                     <th colSpan={6} className="px-2 py-1 bg-teal-100 text-teal-900 border border-slate-300">
                       CÂMARA / SUÍNO
                     </th>
@@ -376,6 +379,13 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                     <th className="px-1 py-1 border border-slate-300 bg-rose-50">LagR.Pç</th>
                     <th className="px-1 py-1 border border-slate-300 bg-rose-50">LagP.Pç</th>
 
+                    {/* Carne em Caixa */}
+                    <th className="px-1 py-1 border border-slate-300 bg-orange-50 text-orange-900">Alc.Cx</th>
+                    <th className="px-1 py-1 border border-slate-300 bg-orange-50 text-orange-900">CF.Cx</th>
+                    <th className="px-1 py-1 border border-slate-300 bg-orange-50 text-orange-900">Acé.Cx</th>
+                    <th className="px-1 py-1 border border-slate-300 bg-orange-50 text-orange-900">Pal.Cx</th>
+                    <th className="px-1 py-1 border border-slate-300 bg-orange-50 text-orange-900">Pei.Cx</th>
+
                     {/* Suíno */}
                     <th className="px-1 py-1 border border-slate-300 bg-teal-50">Banda.Pç</th>
                     <th className="px-1 py-1 border border-slate-300 bg-teal-50">Venda</th>
@@ -420,6 +430,12 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                     <td className="border border-slate-300 text-center">31,50</td>
                     <td className="border border-slate-300 text-center">31,50</td>
                     <td className="border border-slate-300 text-center">31,50</td>
+
+                    <td className="border border-slate-300 text-center">39,90</td>
+                    <td className="border border-slate-300 text-center">39,90</td>
+                    <td className="border border-slate-300 text-center">26,00</td>
+                    <td className="border border-slate-300 text-center">26,00</td>
+                    <td className="border border-slate-300 text-center">25,00</td>
 
                     <td className="border border-slate-300 text-center">-</td>
                     <td className="border border-slate-300 text-center">-</td>
@@ -478,6 +494,13 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                       <td className="border border-slate-300 text-center">{r.lagartoRedondoPecas || 0}</td>
                       <td className="border border-slate-300 text-center">{r.lagartoPlanoPecas || 0}</td>
 
+                      {/* Carne em Caixa */}
+                      <td className="border border-slate-300 text-center bg-orange-50/50 font-semibold text-orange-900">{r.alcatraCaixa || 0}</td>
+                      <td className="border border-slate-300 text-center bg-orange-50/50 font-semibold text-orange-900">{r.contraFileCaixa || 0}</td>
+                      <td className="border border-slate-300 text-center bg-orange-50/50 font-semibold text-orange-900">{r.acemCaixa || 0}</td>
+                      <td className="border border-slate-300 text-center bg-orange-50/50 font-semibold text-orange-900">{r.paletaCaixa || 0}</td>
+                      <td className="border border-slate-300 text-center bg-orange-50/50 font-semibold text-orange-900">{r.peitoCaixa || 0}</td>
+
                       {/* Suíno */}
                       <td className="border border-slate-300 text-center">{r.bandaPecas || 0}</td>
                       <td className="border border-slate-300 text-center">{r.bandaVenda || 0}</td>
@@ -526,6 +549,12 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                     <td className="border border-slate-300 text-center">{totals.lagartoRedondoPecas}</td>
                     <td className="border border-slate-300 text-center">{totals.lagartoPlanoPecas}</td>
 
+                    <td className="border border-slate-300 text-center text-orange-800 bg-orange-50">{totals.alcatraCaixa}</td>
+                    <td className="border border-slate-300 text-center text-orange-800 bg-orange-50">{totals.contraFileCaixa}</td>
+                    <td className="border border-slate-300 text-center text-orange-800 bg-orange-50">{totals.acemCaixa}</td>
+                    <td className="border border-slate-300 text-center text-orange-800 bg-orange-50">{totals.paletaCaixa}</td>
+                    <td className="border border-slate-300 text-center text-orange-800 bg-orange-50">{totals.peitoCaixa}</td>
+
                     <td className="border border-slate-300 text-center">{totals.bandaPecas}</td>
                     <td className="border border-slate-300 text-center">{totals.bandaVenda}</td>
                     <td className="border border-slate-300 text-center">{Math.round(totals.bandaSugestao)}</td>
@@ -570,6 +599,12 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                     <td className="border border-slate-300 text-center">{Math.round(totals.lagartoRedondoKg).toLocaleString('pt-BR')}</td>
                     <td className="border border-slate-300 text-center">{Math.round(totals.lagartoPlanoKg).toLocaleString('pt-BR')}</td>
 
+                    <td className="border border-slate-300 text-center text-orange-800">{Math.round(totals.alcatraCaixaKg).toLocaleString('pt-BR')}</td>
+                    <td className="border border-slate-300 text-center text-orange-800">{Math.round(totals.contraFileCaixaKg).toLocaleString('pt-BR')}</td>
+                    <td className="border border-slate-300 text-center text-orange-800">{Math.round(totals.acemCaixaKg).toLocaleString('pt-BR')}</td>
+                    <td className="border border-slate-300 text-center text-orange-800">{Math.round(totals.paletaCaixaKg).toLocaleString('pt-BR')}</td>
+                    <td className="border border-slate-300 text-center text-orange-800">{Math.round(totals.peitoCaixaKg).toLocaleString('pt-BR')}</td>
+
                     <td className="border border-slate-300 text-center">-</td>
                     <td className="border border-slate-300 text-center">-</td>
                     <td className="border border-slate-300 text-center">-</td>
@@ -583,7 +618,7 @@ export const PrintSpreadsheetModal: React.FC<PrintSpreadsheetModalProps> = ({
                     <td className="px-2 py-1.5 border border-emerald-300 font-sans text-left font-black">
                       TOTAL GERAL R$
                     </td>
-                    <td colSpan={34} className="px-3 py-1.5 border border-emerald-300 text-right font-sans text-[11px]">
+                    <td colSpan={39} className="px-3 py-1.5 border border-emerald-300 text-right font-sans text-[11px]">
                       Total Real do Pedido ({desossaLabel} {footerMetrics.effectiveDesossaWeight}kg • {footerMetrics.totalOrderKg.toLocaleString('pt-BR')} kg): <strong className="font-mono text-emerald-950 font-black text-xs">{formatCurrencyBRL(footerMetrics.totalGeralR$)}</strong> (Consolidado {rows.length} Lojas)
                     </td>
                   </tr>
